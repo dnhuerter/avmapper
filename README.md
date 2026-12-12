@@ -1,50 +1,98 @@
 # avmapper
 
-The quiet production memory that runs before the creative work starts in your DAW or editor.
+**avmapper is the archive brain for audio post.** It cross-references every recording against your scripts, production plan and transcripts, groups multitrack sessions, separates dialogue from atmos and Foley, grades noise floor and reverb per track, flags missing tracks, cut-off takes and poor quality before you open the DAW, and emails you a clear update on the project and archive status whenever new material lands, across clouds and external drives.
 
-avmapper is an indexer for all the raw material of a podcast or video editing project, whatever its size, from a casual talk podcast to an elaborate documentary. It looks through every recording on many levels and understands it, so it can tell you clearly where, how and what was recorded. It makes the material fast to search, notifies you when pieces of the puzzle are missing or turn up, and on that basis sets up rough-cut sessions in your DAW.
+## The problem
 
-In practice, avmapper turns piles of raw material (linear studio podcasts, 90+ hours of documentary footage, field recorders, voice memos, messenger audio, social and archive sources, and later video clips) into a structured, searchable production map, ready for editing, overnight. It works out what each file is, when and where it was recorded, and what it belongs to, using metadata, recorder type, file names, transcripts, scripts and production plans.
+Big audio productions drown in raw material. A documentary easily collects 90+ hours from studio sessions, field recorders, lavaliers, voice memos, messenger audio and archive sources, spread over several clouds and a stack of external drives. Before anyone can edit, someone has to listen through it all to work out what each file is, which tracks belong together, whether a take is complete and usable, where it fits in the script, and on which drive it lives. That work is slow, repetitive and easy to get wrong.
+
+## The solution
+
+avmapper does that groundwork automatically, in the background or overnight. It is an indexer that understands every recording on several levels at once:
+
+- **What it is:** studio, field recorder, voice memo or messenger audio, which device, mono, stereo or multitrack.
+- **When and where:** recording time from BWF, embedded metadata or the file name, and an estimate of the room (studio, hall, outdoors) and how reverberant it is.
+- **What is in it:** transcript first, then speech vs. ambience/Foley, and which sounds are audible (waves, birds, traffic).
+- **How good it is:** a per-track score that only looks at the speech passages: SNR, noise floor, reverb, level spread, DNSMOS.
+- **Where it belongs:** the script and episode, the other tracks of the same session, and later the production plan and the people scheduled.
+
+From that it builds a production map, makes the archive searchable, notifies you when pieces of the puzzle are missing or turn up, and sets up rough-cut sessions in your DAW. It works as an editing assistant for audio engineers and producers. Audio first; video comes later.
+
+### A typical Monday
+
+You are responsible for the project and were not at the weekend recording. On Monday morning you get one short mail:
+
+> New recording “ZOOM0001_Tr1.WAV”
+>
+> Probably a field recording (ZOOM F6) from 2026-11-03. Part of a multitrack interview, together with ZOOM0001_Tr2.WAV, ZOOM0001_TrLR.WAV; ambience track: ZOOM0001_TrLR.WAV. Quality good (noise floor -48.2 dBFS). Sounds like a small room or studio, fairly dry. Complete. Matches the script “Episode 12” and follows it almost word for word.
+>
+> Tip: noise floor -48.2 dBFS (target ≤ -50): check gain staging, denoise with DeepFilterNet if needed.
+>
+> I created the folder for you: …
+
+Later it will also say things like *"the interview was planned with two tracks, only one arrived"* or *"the ambience is shorter than the interview"*.
 
 ## What it does today
 
 - Watches a Google Drive recordings folder (every 5 minutes via launchd) and downloads new audio.
-- **Transcribes every new recording first** (Whisper). The transcript drives everything below.
-- **Reads metadata** with ffprobe: source type (studio, field recorder, voice memo, messenger), device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
-- **Matches a script** by file name, ignoring device words and counters. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
-- **Checks how closely the recording follows the script** (transcript vs. script text).
+- **Transcribes every new recording first** (Whisper). Without a transcript, Brouhaha's voice activity detection stands in.
+- **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
+- **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
+- **Measures script fidelity**: how closely the transcript follows the script text.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
-- **Detects ambience and Foley**: no speech in the transcript, plus sound event tagging with PANNs (AudioSet classes such as waves, birds, traffic).
-- **Estimates the room** (small room/studio, hall, outdoors) and how reverberant it sounds. This is a weighted hint, not a fact.
-- **Rates quality per track** from 1 to 5, using speech passages only (silence and pauses are left out): signal-to-noise ratio, level fluctuation, reverb.
-- **Flags incomplete recordings** that seem to end mid-sentence.
-- Creates an episode folder with a copy of the Logic template, the audio and the script, plus `Zuordnung.json` with everything it detected.
+- **Detects ambience and Foley** (no speech) and tags sounds with PANNs (AudioSet classes).
+- **Estimates room and reverb**: place from PANNs environment classes, reverb from Brouhaha's C50. A weighted hint, not a fact.
+- **Scores quality per track from 1 to 5** over speech passages only: Brouhaha SNR, noise floor measured in the pauses (ffmpeg), level spread, reverb, DNSMOS. Studio recordings get stricter limits (noise floor ≤ -60 dBFS, otherwise -50; C50 ≥ 15 dB). All limits are configurable.
+- **Flags takes that seem to end mid-sentence.**
+- **Gives concrete tips** when something stands out: noise floor, room, outside noise, level swings.
+- Creates the episode folder with a copy of the Logic template, the audio, the script and `avmapper_report.json` with everything it detected.
 - Places comments from the script Google Doc on the timeline via the transcript (`Feedback_Marker.txt`).
-- Sends a short, readable email per recording, e.g. *"Probably a studio recording from 03.11.2026. Quality good. Complete. Matches script X almost word for word. Link. I created the folder for you."*
+- Sends one short, readable mail per recording, in English or German (`AVMAPPER_MAIL_LANG=en|de`).
 
-## Planned
+## Benchmarks
 
-- Speaker roles (host, interviewer, guest) from scripts and production plans, so recordings can be assigned more reliably to who was scheduled.
-- Matching against production plans (date, location, device, interviewee).
-- Multitrack sessions in one episode folder instead of one per file.
-- iXML (scene, take, track names) from field recorders.
-- Semantic completeness check (not just punctuation) and duplicate detection (original vs. messenger copy).
-- Searching the whole archive, and notifications when expected pieces are missing.
-- Rough-cut sessions in the DAW built from the map, not just an empty template.
-- More sources beyond Drive, and video later.
+Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session), runs avmapper on it and checks the results. It writes [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
-The rules behind the matching: [architecture & roadmap](avmapper_architektur_roadmap_portabler_llm_skill.md).
+| Area | Cases | Result (2026-12-12) |
+|---|---|---|
+| Script matching by file name | 6 | 6 pass |
+| Source type and date from file names | 5 | 5 pass |
+| Speech vs. ambience | 2 | 2 pass |
+| Quality score, clean vs. noisy | 2 | 2 pass |
+| Reverb, church-like vs. dry | 2 | 2 pass |
+| Multitrack interview grouping | 1 | 1 pass |
+| **Total** | **18** | **18 pass** |
+
+The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
+
+Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as macOS `say` or `espeak-ng`, and `.venv-analysis`).
+
+## Roadmap
+
+Audio first. Video comes later.
+
+- **Production plans:** match recordings against the plan (date, location, device, people) to assign speaker roles (host, interviewer, guest) more reliably and to flag what is missing: a planned two-track interview with only one track, ambience shorter than the interview, a scheduled recording that never arrived.
+- **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
+- **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
+- **Search and status:** a searchable full index of the whole archive, and the project and archive status in each mail, not just the new file.
+- **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, with multitrack sessions in one episode folder.
+- **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
+- **Video**, once audio is solid.
+
+The principles behind the matching: [architecture & roadmap](architecture_roadmap.md).
 
 ## Setup (macOS)
 
 1. Python 3.11 with `google-api-python-client` and `google-auth`. For transcription, a venv `.venv-whisper` with `mlx-whisper`.
 2. ffmpeg for metadata, levels and quality: `brew install ffmpeg`. Without it everything still runs, just without those fields.
-3. Optional sound tagging: `python3 -m venv .venv-geraeusche && .venv-geraeusche/bin/pip install panns_inference torch`. The first run downloads the model (about 330 MB) to `~/panns_data`.
+3. Analysis models (optional, each one works on its own): create `.venv-analysis` with Python 3.11 and install
+   `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
+   The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB) to `~/panns_data` and `~/.cache/avmapper`.
 4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
-5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs, editing folder, mail addresses). This file stays local.
+5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs, editing folder, mail addresses, mail language). This file stays local.
 6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password), copy it to `~/Library/LaunchAgents/` and load it:
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
 
-Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest tests/test_erkennung.py`.
+Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest tests/test_detection.py`.
 
-Environment variables override `avmapper.local.json` (`AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG` and `AVMAPPER_ANALYSE_PYTHON` set tool paths).
+Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.

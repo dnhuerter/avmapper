@@ -2,23 +2,23 @@
 
 | Area | Case | Result |
 |---|---|---|
-| Skript-Zuordnung | Folge 12 Bahnhof Take2.wav → Folge 12 Bahnhof.gdoc | pass |
-| Skript-Zuordnung | F13 Flughafen final.wav → Folge 13 Flughafen.gdoc | pass |
-| Skript-Zuordnung | Interview_Hafen_Tr1.WAV → Interview Hafen.gdoc | pass |
-| Skript-Zuordnung | Neue Aufnahme 12.m4a → keins | pass |
-| Skript-Zuordnung | ZOOM0001_Tr1.WAV → keins | pass |
-| Skript-Zuordnung | Folge Interview.wav → keins | pass |
-| Quelltyp und Datum | PTT-20261103-WA0001.opus → messenger, 2026-11-03 | pass |
-| Quelltyp und Datum | AUDIO-2026-11-03-14-22-05.m4a → messenger, 2026-11-03T14:22:05 | pass |
-| Quelltyp und Datum | Recording_20261103_142205.m4a → sprachmemo, 2026-11-03T14:22:05 | pass |
-| Quelltyp und Datum | ZOOM0007.WAV → feldrecorder, - | pass |
-| Quelltyp und Datum | 260311_001.WAV → feldrecorder, - | pass |
-| Audio | Sprache erkannt (sauber) → sprache | pass |
-| Audio | Atmo erkannt (Stereo-Rauschen) → atmo | pass |
-| Audio | Qualität sauber → Note ≥ 4 | pass |
-| Audio | Qualität verrauscht → Note ≤ 3 | pass |
-| Audio | Hall erkannt → verhallt | pass |
-| Audio | Hall sauber → eher trocken | pass |
-| Audio | Mehrspur-Interview gruppiert → 1 Session, 3 Spuren | pass |
+| Script matching | Episode 12 Station Take2.wav → Episode 12 Station.gdoc | pass |
+| Script matching | E13 Airport final.wav → Episode 13 Airport.gdoc | pass |
+| Script matching | Interview_Harbour_Tr1.WAV → Interview Harbour.gdoc | pass |
+| Script matching | Neue Aufnahme 12.m4a → none | pass |
+| Script matching | ZOOM0001_Tr1.WAV → none | pass |
+| Script matching | Episode Interview.wav → none | pass |
+| Source type and date | PTT-20261103-WA0001.opus → messenger, 2026-11-03 | pass |
+| Source type and date | AUDIO-2026-11-03-14-22-05.m4a → messenger, 2026-11-03T14:22:05 | pass |
+| Source type and date | Recording_20261103_142205.m4a → voice_memo, 2026-11-03T14:22:05 | pass |
+| Source type and date | ZOOM0007.WAV → field_recorder, - | pass |
+| Source type and date | 260311_001.WAV → field_recorder, - | pass |
+| Audio | Speech detected (clean) → speech | pass |
+| Audio | Ambience detected (stereo noise) → ambience | pass |
+| Audio | Quality, clean → score ≥ 4 | pass |
+| Audio | Quality, noisy → score ≤ 3 | pass |
+| Audio | Reverb detected → reverberant | pass |
+| Audio | Reverb, clean → dry | pass |
+| Audio | Multitrack interview grouped → 1 session, 3 tracks | pass |
 
 **18 / 18 passed**

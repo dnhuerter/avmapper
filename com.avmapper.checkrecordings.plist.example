@@ -8,19 +8,19 @@
     <key>ProgramArguments</key>
     <array>
         <string>/Library/Frameworks/Python.framework/Versions/3.11/bin/python3</string>
-        <string>/Users/dein-user/avmapper/check_new_recordings.py</string>
+        <string>/Users/your-user/avmapper/check_new_recordings.py</string>
     </array>
 
-    <!-- Ordner-IDs, Pfade und Adressen stehen in avmapper.local.json (siehe avmapper.config.example.json).
-         Hier nur das SMTP-App-Passwort, damit es nicht im Projektordner liegt. -->
+    <!-- Folder IDs, paths and addresses live in avmapper.local.json (see avmapper.config.example.json).
+         Only the SMTP app password goes here, so it is not stored in the project folder. -->
     <key>EnvironmentVariables</key>
     <dict>
         <key>AVMAPPER_EMAIL_PASSWORD</key>
-        <string>HIER_APP_PASSWORT_EINTRAGEN</string>
+        <string>YOUR_APP_PASSWORD</string>
     </dict>
 
     <key>WorkingDirectory</key>
-    <string>/Users/dein-user/avmapper</string>
+    <string>/Users/your-user/avmapper</string>
 
     <key>StartInterval</key>
     <integer>300</integer>
@@ -29,9 +29,9 @@
     <true/>
 
     <key>StandardOutPath</key>
-    <string>/Users/dein-user/avmapper/launchd.out.log</string>
+    <string>/Users/your-user/avmapper/launchd.out.log</string>
 
     <key>StandardErrorPath</key>
-    <string>/Users/dein-user/avmapper/launchd.err.log</string>
+    <string>/Users/your-user/avmapper/launchd.err.log</string>
 </dict>
 </plist>

@@ -1,10 +1,10 @@
-"""Audio-Analyse mit lokalen Modellen; läuft in der eigenen venv .venv-analyse (siehe README).
+"""Audio analysis with local models; runs in its own venv .venv-analysis (see README).
 
-Aufruf: python analyse_audio.py <audiodatei> [ffmpeg-pfad]  → eine JSON-Zeile auf stdout.
-Jedes Modell ist optional: fehlt es oder scheitert es, fehlt nur sein Feld.
-- PANNs (AudioSet-Geräusche), Modell von zenodo
-- Brouhaha (Sprache, SNR, C50-Hall), Checkpoint aus dem GitHub-Repo
-- DNSMOS (Sprachqualität 1-5), ONNX-Modell aus microsoft/DNS-Challenge
+Usage: python analyse_audio.py <audio file> [ffmpeg path]  → one JSON line on stdout.
+Each model is optional: if it is missing or fails, only its field is missing.
+- PANNs (AudioSet sound events), model from zenodo
+- Brouhaha (speech, SNR, C50 reverb), checkpoint from its GitHub repo
+- DNSMOS (speech quality 1-5), ONNX model from microsoft/DNS-Challenge
 """
 import json
 import subprocess
@@ -34,7 +34,7 @@ def model(name: str, folder: Path = CACHE) -> Path:
 
 def panns(audio_path: str) -> list:
     import librosa
-    panns_dir = Path.home() / "panns_data"  # panns_inference erwartet beides genau dort
+    panns_dir = Path.home() / "panns_data"  # panns_inference expects both exactly there
     model("class_labels_indices.csv", panns_dir)
     model("Cnn14_mAP=0.431.pth", panns_dir)
     from panns_inference import AudioTagging
@@ -52,7 +52,7 @@ def brouhaha(audio_path: str) -> dict:
     out = RegressiveActivityDetectionPipeline(segmentation=net)({"uri": "x", "audio": audio_path})
     speech = [(round(s.start, 2), round(s.end, 2)) for s in out["annotation"].itersegments()]
     snr, c50 = np.asarray(out["snr"]), np.asarray(out["c50"])
-    # Mittel nur über Sprach-Frames: Pausen verfälschen SNR und C50
+    # average over speech frames only: pauses distort SNR and C50
     import soundfile as sf
     step = sf.info(audio_path).duration / len(snr) if len(snr) else 0.0
     mask = np.zeros(len(snr), dtype=bool)
@@ -68,7 +68,7 @@ def dnsmos(audio_path: str, speech: list | None) -> dict | None:
     import numpy as np
     import onnxruntime as ort
     audio, sr = librosa.load(audio_path, sr=16000, mono=True)
-    if speech:  # nur Sprachstellen bewerten
+    if speech:  # rate speech passages only
         audio = np.concatenate([audio[int(a * sr):int(b * sr)] for a, b in speech])
     win = int(9.01 * sr)
     if len(audio) < sr * 3:
@@ -76,10 +76,10 @@ def dnsmos(audio_path: str, speech: list | None) -> dict | None:
     if len(audio) < win:
         audio = np.pad(audio, (0, win - len(audio)), mode="wrap")
     sess = ort.InferenceSession(str(model("sig_bak_ovr.onnx")))
-    starts = range(0, len(audio) - win + 1, sr)[:600]  # shortcut: höchstens 600 Fenster, reicht für eine Note
+    starts = range(0, len(audio) - win + 1, sr)[:600]  # shortcut: at most 600 windows, enough for one score
     raw = np.array([sess.run(None, {"input_1": audio[s:s + win][None, :].astype("float32")})[0][0] for s in starts])
     sig, bak, ovr = raw.mean(axis=0)
-    # Polynom-Korrektur aus dnsmos_local.py (nicht personalisiert)
+    # polynomial correction from dnsmos_local.py (not personalized)
     fit = lambda c, x: float(np.poly1d(c)(x))  # noqa: E731
     return {"sig": round(fit([-0.08397278, 1.22083953, 0.0052439], sig), 2),
             "bak": round(fit([-0.13166888, 1.60915514, -0.39604546], bak), 2),
@@ -88,7 +88,7 @@ def dnsmos(audio_path: str, speech: list | None) -> dict | None:
 
 def main(source: str, ffmpeg: str = "ffmpeg") -> dict:
     result: dict = {"errors": {}}
-    # Einheitlich 16 kHz mono WAV: so lesen alle drei Modelle auch M4A, Opus und Co.
+    # uniform 16 kHz mono WAV, so all three models can read M4A, Opus and the like
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     tmp.close()
     subprocess.run([ffmpeg, "-v", "error", "-y", "-i", source, "-ac", "1", "-ar", "16000", tmp.name], check=True)

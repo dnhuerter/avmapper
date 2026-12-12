@@ -1,8 +1,8 @@
-"""Benchmark: misst avmapper an synthetischem, gelabeltem Testmaterial ohne echte Inhalte.
+"""Benchmark: measures avmapper on synthetic, labeled test audio with no real content.
 
-Aufruf: python3 benchmarks/run.py   → Tabelle auf stdout und in benchmarks/RESULTS.md
-Braucht ffmpeg und eine Sprachausgabe (macOS `say` oder `espeak-ng`). Ohne Analyse-venv
-(.venv-analyse) werden die Audio-Fälle als übersprungen gezählt.
+Usage: python3 benchmarks/run.py   → table on stdout and in benchmarks/RESULTS.md
+Needs ffmpeg and a speech synthesizer (macOS `say` or `espeak-ng`). Without the analysis venv
+(.venv-analysis) the audio cases are counted as skipped.
 """
 from __future__ import annotations
 
@@ -15,27 +15,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import erkennung as e  # noqa: E402
+import detection as e  # noqa: E402
 
 TEXTS = [
     "Hallo und herzlich willkommen zu einer neuen Folge. Heute geht es um Aufnahmen im Studio und unterwegs.",
     "Ich war gestern im Park und habe mit den Leuten gesprochen. Das war ein spannender Nachmittag.",
 ]
-SCRIPTS = [{"name": n} for n in ["Folge 12 Bahnhof.gdoc", "Folge 13 Flughafen.gdoc", "Interview Hafen.gdoc"]]
-NAME_CASES = [  # (Dateiname, erwartetes Skript oder None)
-    ("Folge 12 Bahnhof Take2.wav", "Folge 12 Bahnhof.gdoc"),
-    ("F13 Flughafen final.wav", "Folge 13 Flughafen.gdoc"),
-    ("Interview_Hafen_Tr1.WAV", "Interview Hafen.gdoc"),
+SCRIPTS = [{"name": n} for n in ["Episode 12 Station.gdoc", "Episode 13 Airport.gdoc", "Interview Harbour.gdoc"]]
+NAME_CASES = [  # (file name, expected script or None)
+    ("Episode 12 Station Take2.wav", "Episode 12 Station.gdoc"),
+    ("E13 Airport final.wav", "Episode 13 Airport.gdoc"),
+    ("Interview_Harbour_Tr1.WAV", "Interview Harbour.gdoc"),
     ("Neue Aufnahme 12.m4a", None),
     ("ZOOM0001_Tr1.WAV", None),
-    ("Folge Interview.wav", None),
+    ("Episode Interview.wav", None),
 ]
-META_CASES = [  # (Dateiname, Quelltyp, Datum)
+META_CASES = [  # (file name, source type, date)
     ("PTT-20261103-WA0001.opus", "messenger", "2026-11-03"),
     ("AUDIO-2026-11-03-14-22-05.m4a", "messenger", "2026-11-03T14:22:05"),
-    ("Recording_20261103_142205.m4a", "sprachmemo", "2026-11-03T14:22:05"),
-    ("ZOOM0007.WAV", "feldrecorder", None),
-    ("260311_001.WAV", "feldrecorder", None),
+    ("Recording_20261103_142205.m4a", "voice_memo", "2026-11-03T14:22:05"),
+    ("ZOOM0007.WAV", "field_recorder", None),
+    ("260311_001.WAV", "field_recorder", None),
 ]
 
 
@@ -49,7 +49,7 @@ def tts(text: str, out: Path) -> None:
         subprocess.run(["say", "-v", "Anna", "-o", str(raw), text], check=True)
     else:
         subprocess.run(["espeak-ng", "-v", "de", "-w", str(raw), text], check=True)
-    # 2 s Pause vorn, auf 20 s auffüllen, BWF wie ein Feld-Recorder
+    # 2 s of silence in front, padded to 20 s
     ff("-i", str(raw), "-af", "adelay=2000,apad=whole_dur=20,highpass=f=60", "-ar", "48000", "-ac", "1",
        "-c:a", "pcm_s24le", str(out))
 
@@ -62,7 +62,7 @@ def bwf(src: Path, out: Path, extra_af: str = "", channels: int = 1) -> None:
 
 
 def audio_cases(d: Path) -> list[tuple[str, str, bool]]:
-    """(Fall, Erwartung, bestanden) für die Audio-Fälle."""
+    """(case, expectation, passed) for the audio cases."""
     a, b = d / "a.wav", d / "b.wav"
     tts(TEXTS[0], a)
     tts(TEXTS[1], b)
@@ -77,23 +77,23 @@ def audio_cases(d: Path) -> list[tuple[str, str, bool]]:
     bwf(noise, files["atmo"], channels=2)
     ff("-i", str(a), "-i", str(noise), "-filter_complex", "[0][1]amix=inputs=2:weights=1 0.8", str(d / "n.wav"))
     bwf(d / "n.wav", files["noisy"])
-    # Hall wie in einer Kirche: Impulsantwort aus abklingendem Rauschen (RT60 ca. 1 s)
+    # church-like reverb: impulse response from decaying noise (RT60 about 1 s)
     ir = d / "ir.wav"
     ff("-f", "lavfi", "-i", "anoisesrc=d=1.5:a=0.5:r=48000", "-af", "volume='exp(-6*t)':eval=frame", str(ir))
     ff("-i", str(a), "-i", str(ir), "-filter_complex", "[0][1]afir=dry=3:wet=10", str(d / "r.wav"))
     bwf(d / "r.wav", files["reverb"])
     r = {k: e.describe(p, []) for k, p in files.items()}
     groups = e.group_sessions([r["clean"], r["second"], r["atmo"]])
-    q = lambda k: (r[k].get("qualitaet") or {}).get("note") or 0  # noqa: E731
+    q = lambda k: (r[k].get("quality") or {}).get("score") or 0  # noqa: E731
     return [
-        ("Sprache erkannt (sauber)", "sprache", r["clean"]["inhalt"] == "sprache"),
-        ("Atmo erkannt (Stereo-Rauschen)", "atmo", r["atmo"]["inhalt"] == "atmo"),
-        ("Qualität sauber", "Note ≥ 4", q("clean") >= 4),
-        ("Qualität verrauscht", "Note ≤ 3", 0 < q("noisy") <= 3),
-        ("Hall erkannt", "verhallt", (r["reverb"].get("raum_hinweis") or {}).get("hall", "").endswith("verhallt")),
-        ("Hall sauber", "eher trocken", (r["clean"].get("raum_hinweis") or {}).get("hall") == "eher trocken"),
-        ("Mehrspur-Interview gruppiert", "1 Session, 3 Spuren",
-         len(groups) == 1 and groups[0]["art"] == "interview mehrspurig" and groups[0]["atmo"] == [files["atmo"].name]),
+        ("Speech detected (clean)", "speech", r["clean"]["content"] == "speech"),
+        ("Ambience detected (stereo noise)", "ambience", r["atmo"]["content"] == "ambience"),
+        ("Quality, clean", "score ≥ 4", q("clean") >= 4),
+        ("Quality, noisy", "score ≤ 3", 0 < q("noisy") <= 3),
+        ("Reverb detected", "reverberant", (r["reverb"].get("room") or {}).get("reverb", "").endswith("reverberant")),
+        ("Reverb, clean", "dry", (r["clean"].get("room") or {}).get("reverb") == "dry"),
+        ("Multitrack interview grouped", "1 session, 3 tracks",
+         len(groups) == 1 and groups[0]["kind"] == "multitrack_interview" and groups[0]["ambience"] == [files["atmo"].name]),
     ]
 
 
@@ -101,16 +101,16 @@ def main() -> None:
     rows = []
     for name, want in NAME_CASES:
         got = (e.match_script(name, SCRIPTS)["script"] or {}).get("name")
-        rows.append(("Skript-Zuordnung", f"{name} → {want or 'keins'}", got == want))
+        rows.append(("Script matching", f"{name} → {want or 'none'}", got == want))
     for name, kind, when in META_CASES:
         got = (e.source_type(name, {})[0], e.recorded_at(name, {})[0])
-        rows.append(("Quelltyp und Datum", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
-    can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSE_PYTHON.exists()
+        rows.append(("Source type and date", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
+    can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:
         with tempfile.TemporaryDirectory() as d:
             rows += [("Audio", f"{case} → {want}", ok) for case, want, ok in audio_cases(Path(d))]
     else:
-        rows.append(("Audio", "übersprungen (ffmpeg, Sprachausgabe oder .venv-analyse fehlt)", None))
+        rows.append(("Audio", "skipped (ffmpeg, speech synthesizer or .venv-analysis missing)", None))
 
     lines = [f"# Benchmark results ({date.today().isoformat()})", "", "| Area | Case | Result |", "|---|---|---|"]
     lines += [f"| {a} | {c} | {'pass' if ok else 'skip' if ok is None else 'FAIL'} |" for a, c, ok in rows]
