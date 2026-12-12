@@ -15,6 +15,8 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+from erkennung import describe, group_sessions, mail_text, script_fidelity, tokenize_name
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # Lokale Konfiguration (per .gitignore ausgeschlossen). Vorlage: avmapper.config.example.json
@@ -152,11 +154,6 @@ def download_file(service, file_id: str, dest_path: Path) -> Path:
         _, done = downloader.next_chunk()
     dest_path.write_bytes(fh.getvalue())
     return dest_path
-
-
-def tokenize_name(text: str) -> set[str]:
-    cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", (text or "").lower())
-    return {tok for tok in cleaned.split() if len(tok) >= 2}
 
 
 def format_mm_ss(seconds: float) -> str:
@@ -307,7 +304,7 @@ def transcribe_with_segments(audio_path: Path) -> list[dict]:
         "res = mlx_whisper.transcribe(audio_16k, path_or_hf_repo=model_repo, language='de')\n"
         "segs = []\n"
         "for s in (res.get('segments') or []):\n"
-        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip()})\n"
+        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip(), 'no_speech_prob': float(s.get('no_speech_prob', 0.0) or 0.0)})\n"
         "print(json.dumps(segs, ensure_ascii=False))\n"
     )
     env = os.environ.copy()
@@ -577,21 +574,11 @@ def send_email(subject: str, body: str) -> bool:
 
 
 def notify_new_recordings(processed: list[dict]) -> None:
-    lines = ["Folgende neue Audio-Aufnahme(n) wurden verarbeitet:", ""]
-    for item in processed:
-        f = item["file"]
-        script = item.get("script")
-        ws = item.get("workspace") or {}
-        lines.append(f"- Audio: {f.get('name')}")
-        lines.append(f"  Drive-Link: {f.get('webViewLink', '')}")
-        lines.append(f"  Skript: {script.get('name') if script else 'kein passendes Skript gefunden'}")
-        if ws.get("error"):
-            lines.append(f"  Logic-Setup FEHLER: {ws['error']}")
-        else:
-            lines.append(f"  Episoden-Ordner: {ws.get('episode_dir')}")
-            lines.append(f"  Logic-Projekt: {ws.get('logic_path')}")
-        lines.append("")
-    send_email(f"[avmapper] {len(processed)} neue Folge(n) angelegt", "\n".join(lines))
+    parts = [mail_text(p.get("report") or {"datei": p["file"].get("name")}, p.get("workspace") or {},
+                       p["file"].get("webViewLink", "")) for p in processed]
+    subject = (f"[avmapper] Neue Aufnahme: {processed[0]['file'].get('name')}" if len(processed) == 1
+               else f"[avmapper] {len(processed)} neue Aufnahmen")
+    send_email(subject, "\n\n――――――――――\n\n".join(parts) + "\n")
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -712,26 +699,6 @@ def save_seen_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def find_matching_script(audio_name: str, scripts: list[dict]) -> dict | None:
-    audio_tokens = tokenize_name(Path(audio_name).stem)
-    if not audio_tokens:
-        return None
-    best_script = None
-    best_score = 0.0
-    for s in scripts:
-        s_tokens = tokenize_name(Path(s.get("name", "")).stem)
-        if not s_tokens:
-            continue
-        overlap = len(audio_tokens & s_tokens)
-        if overlap == 0:
-            continue
-        score = overlap / max(len(audio_tokens), 1)
-        if score > best_score:
-            best_score = score
-            best_script = s
-    return best_script if best_score >= 0.4 else None
-
-
 def main() -> None:
     service = get_drive_service()
     recordings = list_files(service, RECORDINGS_FOLDER_ID)
@@ -765,7 +732,9 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         local_audio = download_file(service, file_id, DOWNLOAD_DIR / name)
-        matched_script = find_matching_script(name, scripts)
+        segments = transcribe_with_segments(local_audio)  # Transkript zuerst: Grundlage für Sprache/Atmo
+        report = describe(local_audio, scripts, segments)
+        matched_script = report.pop("_script")
         local_script: Path | None = None
         script_text: str | None = None
 
@@ -785,12 +754,15 @@ def main() -> None:
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
 
+        report["skripttreue"] = script_fidelity(segments, script_text)
         _, episode_slug = build_episode_names(local_audio, local_script)
         timestamp_prefix = datetime.now().strftime("%Y-%m-%d")
         episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"
         workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
         if workspace.get("error"):
             print(f"Logic-Setup Fehler für {name}: {workspace['error']}")
+        if episode_dir.exists():
+            (episode_dir / "Zuordnung.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_episode_feedback(
             service,
             matched_script,
@@ -801,10 +773,14 @@ def main() -> None:
         )
 
         seen_ids.add(file_id)
-        processed.append({"file": item, "script": matched_script, "workspace": workspace})
+        processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report})
 
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
+
+    sessions = group_sessions([p["report"] for p in processed])
+    for p in processed:
+        p["report"]["session"] = next((g for g in sessions if p["report"]["datei"] in g["dateien"]), None)
 
     if processed:
         names = ", ".join(p["file"].get("name", "") for p in processed)
