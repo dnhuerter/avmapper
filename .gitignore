@@ -1,16 +1,17 @@
 __pycache__/
 *.py[cod]
 .venv-whisper/
+.venv-analysis/
 venv/
 .venv/
 
-# Lokale Downloads, Logs & Statusdateien
+# Local downloads, logs and state files
 downloads/
 *.log
 seen_ids.json
 seen_recordings.json
 
-# Zugangsdaten, Keys & Secrets (unbedingt lokal behalten)
+# Credentials, keys and secrets (keep local)
 Credentials/
 credentials/
 *credentials*.json
@@ -19,7 +20,7 @@ credentials/
 *token*.json
 .env
 
-# Lokale Konfiguration (Namen, Ordner, Drive-IDs, Adressen)
+# Local configuration (names, folders, Drive IDs, addresses)
 avmapper.local.json
 *.local.json
 *.pem
@@ -28,7 +29,7 @@ avmapper.local.json
 # macOS
 .DS_Store
 
-# Lokale Caches, Diagnose- und Hilfsdateien
+# Local caches, diagnostics and helper files
 .cache/
 *.backup.json
 diagnose.txt

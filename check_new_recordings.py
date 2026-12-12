@@ -15,12 +15,13 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from erkennung import describe, group_sessions, mail_text, script_fidelity, tokenize_name
+from detection import describe, group_sessions, script_fidelity, tokenize_name
+from report_mail import mail_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
-# Lokale Konfiguration (per .gitignore ausgeschlossen). Vorlage: avmapper.config.example.json
-# Reihenfolge: Umgebungsvariable > lokale Konfigdatei > Standardwert
+# Local configuration (excluded via .gitignore). Template: avmapper.config.example.json
+# Order: environment variable > local config file > default
 CONFIG_FILE = Path(os.environ.get("AVMAPPER_CONFIG_FILE") or (BASE_DIR / "avmapper.local.json"))
 
 
@@ -31,7 +32,7 @@ def _load_local_config() -> dict:
         data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
         return {str(k): str(v) for k, v in data.items() if v not in (None, "")} if isinstance(data, dict) else {}
     except Exception as e:
-        print(f"Hinweis: Konfigdatei {CONFIG_FILE} nicht lesbar: {e!r}")
+        print(f"Note: config file {CONFIG_FILE} not readable: {e!r}")
         return {}
 
 
@@ -51,7 +52,7 @@ def _env_first(*names: str, default: str = "") -> str:
 
 
 def _default_key_file() -> str:
-    # Erste JSON-Datei im lokalen Credentials-Ordner (der Ordner ist per .gitignore ausgeschlossen)
+    # First JSON file in the local Credentials folder (the folder is excluded via .gitignore)
     found = sorted((BASE_DIR / "Credentials").glob("*.json"))
     return str(found[0]) if found else str(BASE_DIR / "Credentials/service-account.json")
 
@@ -202,13 +203,13 @@ def copy_template_with_retry(src: Path, dst: Path, attempts: int = 3) -> tuple[b
 
 def create_episode_logic_workspace(episode_dir: Path, audio_path: Path, script_path: Path | None = None) -> dict:
     if not SCHNITT_DIR.exists():
-        return {"error": f"Schnitt-Ordner nicht gefunden: {SCHNITT_DIR}"}
+        return {"error": f"Editing folder not found: {SCHNITT_DIR}"}
     template_path = LOGIC_TEMPLATE_PATH
     if not template_path.exists():
-        # Fallback: Vorlage im Schnitt-Ordner, z. B. "01 Mein Template.logicx"
+        # Fallback: template in the editing folder, e.g. "01 My Template.logicx"
         found = sorted(SCHNITT_DIR.glob("*Template*.logicx"))
         if not found:
-            return {"error": f"Template nicht gefunden: {LOGIC_TEMPLATE_PATH} (auch kein *Template*.logicx in {SCHNITT_DIR})"}
+            return {"error": f"Template not found: {LOGIC_TEMPLATE_PATH} (and no *Template*.logicx in {SCHNITT_DIR})"}
         template_path = found[0]
 
     target_logic_name, _ = build_episode_names(audio_path, script_path)
@@ -368,18 +369,18 @@ def estimate_time_window(
     script_text: str | None = None,
 ) -> tuple[str, float, str]:
     effective_quote = (quote_text or "").strip()
-    source_tag = "Zitat"
+    source_tag = "quote"
     if not effective_quote and script_text:
         script_quote = _extract_script_anchor_quote(fallback_comment, script_text)
         if script_quote:
             effective_quote = script_quote
-            source_tag = "Skript-Abgleich"
+            source_tag = "script match"
     if not effective_quote:
         effective_quote = (fallback_comment or "").strip()
-        source_tag = "Kommentar"
+        source_tag = "comment"
 
     if not effective_quote:
-        return "[00:00 - 00:00]", 0.0, "kein Anker"
+        return "[00:00 - 00:00]", 0.0, "no anchor"
 
     quote_tokens = tokenize_name(effective_quote)
     total_end = max([float(s.get("end", 0.0) or 0.0) for s in (segments or [])] or [0.0])
@@ -456,20 +457,20 @@ def fetch_doc_comments(service, file_id: str) -> list[dict]:
 def format_feedback_block(entry: dict) -> str:
     tags = []
     if entry.get("resolved"):
-        tags.append("[ERLEDIGT]")
+        tags.append("[RESOLVED]")
     elif entry.get("is_new"):
-        tags.append("[NEU]")
+        tags.append("[NEW]")
     tag_str = f" {' '.join(tags)}" if tags else ""
 
-    author = entry.get("author") or "Autor"
+    author = entry.get("author") or "Author"
     content = (entry.get("content") or "").replace("\r\n", "\n").replace("\n", " ").strip()
     quote = (entry.get("quote") or "").replace("\r\n", "\n").replace("\n", " ").strip()
     window = entry.get("window") or "[00:00 - 00:00]"
     anchor_note = f" [{entry['anchor_source']}]" if entry.get("anchor_source") else ""
 
-    lines = [f'{window}{tag_str}{anchor_note} ({author}) — Kommentar: "{content}"']
+    lines = [f'{window}{tag_str}{anchor_note} ({author}) — Comment: "{content}"']
     if quote:
-        lines.append(f'  Zitierte / abgeglichene Stelle: "{quote}"')
+        lines.append(f'  Quoted / matched passage: "{quote}"')
     return "\n".join(lines)
 
 
@@ -515,7 +516,7 @@ def write_sorted_feedback_file(txt_path: Path, entries_or_blocks: list) -> None:
 
     normalized.sort(key=lambda x: x["sort_sec"])
     header = (
-        "Feedback-Punkte aus Skript & Transkript (chronologisch nach Zeitleiste)\n"
+        "Feedback points from script & transcript (in timeline order)\n"
         "========================================================================\n\n"
     )
     body = "\n\n".join(x["text"] for x in normalized)
@@ -555,7 +556,7 @@ def notify_macos(title: str, message: str) -> None:
 
 def send_email(subject: str, body: str) -> bool:
     if not (SMTP_SERVER and EMAIL_SENDER and EMAIL_PASSWORD and EMAIL_RECEIVER):
-        print("Hinweis: E-Mail übersprungen – AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER nicht gesetzt.")
+        print("Note: email skipped, AVMAPPER_EMAIL_SENDER / _PASSWORD / _RECEIVER not set.")
         return False
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -574,11 +575,9 @@ def send_email(subject: str, body: str) -> bool:
 
 
 def notify_new_recordings(processed: list[dict]) -> None:
-    parts = [mail_text(p.get("report") or {"datei": p["file"].get("name")}, p.get("workspace") or {},
+    parts = [mail_text(p.get("report") or {"file": p["file"].get("name")}, p.get("workspace") or {},
                        p["file"].get("webViewLink", "")) for p in processed]
-    subject = (f"[avmapper] Neue Aufnahme: {processed[0]['file'].get('name')}" if len(processed) == 1
-               else f"[avmapper] {len(processed)} neue Aufnahmen")
-    send_email(subject, "\n\n――――――――――\n\n".join(parts) + "\n")
+    send_email(subject([p["file"].get("name") for p in processed]), "\n\n――――――――――\n\n".join(parts) + "\n")
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -586,15 +585,15 @@ def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatte
         return
     body_lines = [
         f"Episode: {episode_name}",
-        f"Marker-Datei: {feedback_file}",
-        f"Neue Einträge: {len(newly_formatted)}",
+        f"Marker file: {feedback_file}",
+        f"New entries: {len(newly_formatted)}",
         "",
     ]
     for item in newly_formatted:
         body_lines.append(item["text"])
         body_lines.append("")
 
-    send_email(f"[avmapper] Feedback-Marker für {episode_name}", "\n".join(body_lines))
+    send_email(f"[avmapper] Feedback markers for {episode_name}", "\n".join(body_lines))
 
 
 def sync_episode_feedback(
@@ -646,7 +645,7 @@ def sync_episode_feedback(
         )
         entry = {
             "id": c.get("id"),
-            "author": ((c.get("author") or {}).get("displayName")) or "Autor",
+            "author": ((c.get("author") or {}).get("displayName")) or "Author",
             "content": content,
             "quote": quote,
             "window": window,
@@ -671,7 +670,7 @@ def sync_episode_feedback(
 
     if not is_initial_run and new_count > 0:
         notify_feedback_email(ep_dir.name, feedback_file, newly_formatted, is_initial=False)
-        notify_macos("avmapper", f"{new_count} neue Feedback-Marker für {ep_dir.name}")
+        notify_macos("avmapper", f"{new_count} new feedback markers for {ep_dir.name}")
 
     return {
         "feedback_file": str(feedback_file),
@@ -684,7 +683,7 @@ def load_seen_state() -> dict:
         return {"seen_ids": []}
     try:
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):  # altes Format: reine ID-Liste
+        if isinstance(data, list):  # old format: plain list of IDs
             return {"seen_ids": data}
         if isinstance(data, dict):
             data.setdefault("seen_ids", [])
@@ -724,7 +723,7 @@ def main() -> None:
 
     new_items = [item for item in audio_items if item.get("id") and item["id"] not in seen_ids]
     if not new_items:
-        print("Keine neuen Audio-Aufnahmen gefunden.")
+        print("No new audio recordings found.")
         return
 
     processed: list[dict] = []
@@ -732,7 +731,7 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         local_audio = download_file(service, file_id, DOWNLOAD_DIR / name)
-        segments = transcribe_with_segments(local_audio)  # Transkript zuerst: Grundlage für Sprache/Atmo
+        segments = transcribe_with_segments(local_audio)  # transcript first: basis for speech/ambience
         report = describe(local_audio, scripts, segments)
         matched_script = report.pop("_script")
         local_script: Path | None = None
@@ -754,15 +753,15 @@ def main() -> None:
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
 
-        report["skripttreue"] = script_fidelity(segments, script_text)
+        report["script_fidelity"] = script_fidelity(segments, script_text)
         _, episode_slug = build_episode_names(local_audio, local_script)
         timestamp_prefix = datetime.now().strftime("%Y-%m-%d")
         episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"
         workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
         if workspace.get("error"):
-            print(f"Logic-Setup Fehler für {name}: {workspace['error']}")
+            print(f"Logic setup error for {name}: {workspace['error']}")
         if episode_dir.exists():
-            (episode_dir / "Zuordnung.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            (episode_dir / "avmapper_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_episode_feedback(
             service,
             matched_script,
@@ -780,11 +779,11 @@ def main() -> None:
 
     sessions = group_sessions([p["report"] for p in processed])
     for p in processed:
-        p["report"]["session"] = next((g for g in sessions if p["report"]["datei"] in g["dateien"]), None)
+        p["report"]["session"] = next((g for g in sessions if p["report"]["file"] in g["files"]), None)
 
     if processed:
         names = ", ".join(p["file"].get("name", "") for p in processed)
-        notify_macos("avmapper – Folge angelegt", names[:180])
+        notify_macos("avmapper: episode created", names[:180])
         notify_new_recordings(processed)
 
 
