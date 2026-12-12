@@ -72,10 +72,11 @@ Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as 
 Audio first. Video comes later.
 
 - **Production plans:** match recordings against the plan (date, location, device, people) to assign speaker roles (host, interviewer, guest) more reliably and to flag what is missing: a planned two-track interview with only one track, ambience shorter than the interview, a scheduled recording that never arrived.
+- **Index, not copies:** originals are never renamed, moved or copied; 90+ hours of audio (let alone video) are too big for that. Instead the index gives every track a readable display name such as "Speaker A, voice track, studio, mic 1" that links to the original file and where it lives. Timeline, mail and search only show these names; one click opens the original. (Today the episode folder still gets a copy of the audio; that will be replaced by links.)
 - **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
 - **Search and status:** a searchable full index of the whole archive, and the project and archive status in each mail, not just the new file.
-- **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, with multitrack sessions in one episode folder.
+- **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, referencing the original files by path, with multitrack sessions in one session.
 - **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
 - **Video**, once audio is solid.
 
