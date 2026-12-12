@@ -15,7 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from detection import describe, group_sessions, script_fidelity, tokenize_name
+from detection import describe, group_sessions, link_double_enders, multitrack_check, script_fidelity, tokenize_name
 from project_docs import build_index, match_plan, plan_check, read_text
 from report_mail import session_text, subject
 
@@ -797,7 +797,9 @@ def main() -> None:
         if workspace.get("error"):
             print(f"Logic setup error for {name}: {workspace['error']}")
         if episode_dir.exists():
-            (episode_dir / "avmapper_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            (episode_dir / "avmapper_report.json").write_text(
+                json.dumps({k: v for k, v in report.items() if not k.startswith("_")}, ensure_ascii=False, indent=2),
+                encoding="utf-8")
         sync_episode_feedback(
             service,
             matched_script,
@@ -814,11 +816,14 @@ def main() -> None:
     save_seen_state(state)
 
     project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
+    link_double_enders([p["report"] for p in processed])
     sessions = group_sessions([p["report"] for p in processed])
     plan = project.get("plan") or []
     for g in sessions:
         members = [p for p in processed if p["report"]["file"] in g["files"]]
         check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan))
+        mt = multitrack_check([p["report"] for p in members])
+        g["lead_share"], g["bleed"] = mt.get("lead_share"), mt.get("bleed") or []
         for p in members:
             p["report"]["session"], p["plan"] = g, check
             p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None

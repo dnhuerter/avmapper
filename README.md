@@ -39,6 +39,8 @@ With a production plan in the project folder it names the scheduled people ("Hos
 - **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
 - **Reads your project folder** (a Drive folder and/or a local folder): Google Docs, Sheets, PDFs, Word, text and Markdown files. It decides on its own what is a production plan, a script or an outline, and pulls dates, places, hosts and guests, planned tracks and devices out of the plan. Nothing extracted leaves your machine; the index is cached locally in `.cache/`.
 - **Checks every session against the plan**: names the tracks after the scheduled people ("Guest B's track") and gives a heads-up when something is missing ("the interview was planned with 2 tracks, only 1 arrived").
+- **Recognizes messenger, phone and remote audio**: WhatsApp, Telegram, Signal, iMessage, iPhone and Android voice memos, and call recordings from Riverside, Zencastr, SquadCast, Cleanfeed, Zoom and Teams (file name patterns, extensions, encoder tags). Phone and messenger audio is judged by milder standards, with a heads-up when it runs too long for broadcast. Remote recordings get a heads-up to check the guest's mic, and avmapper looks for a local recording of the same length as a double-ender.
+- **Checks multitrack interviews for bleed**: compares the parallel tracks every half second, shows who is in front how often, and warns when one voice is too loud on another mic (less than 15 dB apart).
 - **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
@@ -65,7 +67,9 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Multitrack interview grouping | 1 | 1 pass |
 | Project documents: plan, script, outline detection and plan parsing | 5 | 5 pass |
 | Plan check: missing tracks, unplanned day | 2 | 2 pass |
-| **Total** | **25** | **25 pass** |
+| Messenger and remote apps from file names | 9 | 9 pass |
+| Multitrack bleed | 1 | 1 pass |
+| **Total** | **35** | **35 pass** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
@@ -85,6 +89,7 @@ Audio first. Video comes later.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
 - **Search and status:** a searchable full index of the whole archive, and the project and archive status in each mail, not just the new file.
 - **Rough-cut sessions:** set up rough-cut sessions in the DAW from the map, referencing the original files by path, with multitrack sessions in one session.
+- **Speakers per track:** voice-based speaker recognition (diarization) so names come from the voice, not from track order, and bleed checked per speaker instead of per track; real double-ender alignment (offset and drift) between a remote recording and the local one.
 - **Deeper analysis:** iXML (scene, take, track names), semantic completeness check, duplicate detection (original vs. messenger copy), CLAP for free-text sound search.
 - **Video**, once audio is solid.
 

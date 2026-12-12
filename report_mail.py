@@ -11,7 +11,14 @@ LANG = os.environ.get("AVMAPPER_MAIL_LANG", "en")
 TEXT = {
     "en": {
         "kind": {"studio": "a studio recording", "field_recorder": "a field recording", "voice_memo": "a voice memo",
-                 "messenger": "a messenger voice message", "unknown": "a recording of unknown origin"},
+                 "messenger": "a messenger voice message", "remote": "a remote recording",
+                 "unknown": "a recording of unknown origin"},
+        "app": {"whatsapp": "a WhatsApp voice message", "telegram": "a Telegram voice message",
+                "signal": "a Signal voice message", "imessage": "an iMessage audio message",
+                "iphone_memo": "an iPhone voice memo", "android_recorder": "an Android recording",
+                "riverside": "a Riverside remote recording", "zencastr": "a Zencastr remote recording",
+                "squadcast": "a SquadCast remote recording", "cleanfeed": "a Cleanfeed remote recording",
+                "zoom": "a Zoom call recording", "teams": "a Teams call recording"},
         "place": {"small_room": "a small room or studio", "hall": "a hall or large room", "public_space": "a public indoor space",
                   "outdoors_urban": "outdoors in the city", "outdoors_nature": "outdoors in nature"},
         "reverb": {"dry": "fairly dry", "reverberant": "reverberant", "very_reverberant": "very reverberant"},
@@ -37,7 +44,7 @@ TEXT = {
         "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
         "no_ambience": ", no ambience track.",
-        "track_quality": "Quality: {items}.", "device_files": "the",
+        "track_quality": "Quality: {items}.", "device_files": "the", "lead": "In front: {items}.",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
         "ded": {"snr": "SNR {value} dB", "noise_floor": "noise floor {value} dBFS", "level_spread": "level spread {value} dB",
                 "reverberant": "reverberant", "very_reverberant": "very reverberant", "dnsmos": "DNSMOS {value}"},
@@ -48,11 +55,23 @@ TEXT = {
             "disturbance": "outside noise ({sounds}): listen to that passage before editing",
             "level_spread": "voice level varies a lot: keep a constant distance to the mic, clip gain or leveler in the edit",
             "missing_tracks": "the interview was planned with {planned} tracks, only {found} arrived",
+            "mobile_long": "phone/messenger audio, {minutes} min long: fine for short inserts, not for long stretches on air",
+            "remote": "remote interview: check the guest's mic",
+            "bleed": "{source} bleeds into {tracks} (only {db} dB apart): check gating or phase in the edit",
+            "remote_local": "local recording of the same length found ({files}), use it as double-ender if it sounds better",
+            "remote_no_local": "no local recording of the guest found, ask for a double-ender if possible",
         },
     },
     "de": {
         "kind": {"studio": "eine Studioaufnahme", "field_recorder": "eine Feldaufnahme", "voice_memo": "ein Sprachmemo",
-                 "messenger": "eine Messenger-Sprachnachricht", "unknown": "eine Aufnahme unbekannter Herkunft"},
+                 "messenger": "eine Messenger-Sprachnachricht", "remote": "eine Remote-Aufnahme",
+                 "unknown": "eine Aufnahme unbekannter Herkunft"},
+        "app": {"whatsapp": "eine WhatsApp-Sprachnachricht", "telegram": "eine Telegram-Sprachnachricht",
+                "signal": "eine Signal-Sprachnachricht", "imessage": "eine iMessage-Audionachricht",
+                "iphone_memo": "ein iPhone-Sprachmemo", "android_recorder": "eine Android-Aufnahme",
+                "riverside": "eine Riverside-Remote-Aufnahme", "zencastr": "eine Zencastr-Remote-Aufnahme",
+                "squadcast": "eine SquadCast-Remote-Aufnahme", "cleanfeed": "eine Cleanfeed-Remote-Aufnahme",
+                "zoom": "eine Zoom-Call-Aufnahme", "teams": "eine Teams-Call-Aufnahme"},
         "place": {"small_room": "kleinem Raum oder Studio", "hall": "Halle oder großem Raum", "public_space": "öffentlichem Innenraum",
                   "outdoors_urban": "draußen in der Stadt", "outdoors_nature": "draußen in der Natur"},
         "reverb": {"dry": "eher trocken", "reverberant": "verhallt", "very_reverberant": "stark verhallt"},
@@ -78,7 +97,7 @@ TEXT = {
         "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
         "no_ambience": ", keine Atmo-Spur.",
-        "track_quality": "Qualität: {items}.", "device_files": "",
+        "track_quality": "Qualität: {items}.", "device_files": "", "lead": "Im Vordergrund: {items}.",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
         "ded": {"snr": "Rauschabstand {value} dB", "noise_floor": "Grundrauschen {value} dBFS",
                 "level_spread": "Pegelschwankung {value} dB", "reverberant": "verhallt",
@@ -90,6 +109,11 @@ TEXT = {
             "disturbance": "Störgeräusch von außen ({sounds}): Stelle vor dem Schnitt anhören",
             "level_spread": "Stimme schwankt stark im Pegel: Abstand zum Mikro konstant halten, im Schnitt Clip-Gain/Leveler",
             "missing_tracks": "Interview war mit {planned} Spuren geplant, nur {found} ist da",
+            "mobile_long": "Handy-/Messenger-Audio, {minutes} Min. lang: gut für kurze Einspieler, nicht für lange Strecken sendefähig",
+            "remote": "Remote-Interview: Mikro des Gastes prüfen",
+            "bleed": "{source} spricht in {tracks} über (nur {db} dB Abstand): im Schnitt Gate oder Phase prüfen",
+            "remote_local": "lokale Aufnahme gleicher Länge gefunden ({files}), als Double-Ender nutzen, wenn sie besser klingt",
+            "remote_no_local": "keine lokale Aufnahme des Gastes gefunden, wenn möglich Double-Ender anfragen",
         },
     },
 }
@@ -114,7 +138,7 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         sounds = ", ".join(lb for lb, _ in rep.get("sounds") or [])
         first = t["ambience"].format(dev=dev, date=date) + (t["audible"].format(sounds=sounds) if sounds else ".")
     else:
-        kind = t["kind"].get(rep.get("source_type"), t["kind"]["unknown"])
+        kind = t["app"].get(rep.get("source_app")) or t["kind"].get(rep.get("source_type"), t["kind"]["unknown"])
         first = t["probably"].format(kind=kind, dev=dev, date=date)
     out = [first]
 
@@ -205,6 +229,8 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
             items.append(f"{_track(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
     if items:
         out.append(t["track_quality"].format(items=", ".join(items)))
+    if g.get("lead_share"):
+        out.append(t["lead"].format(items=", ".join(f"{_track(f)} {v:.0%}" for f, v in g["lead_share"].items())))
     r0 = next((r.get("room") for r in voices if r.get("room")), None)
     if r0 and (r0.get("place") or r0.get("reverb")):
         place = t["place"].get(r0.get("place")) if r0.get("place") else None
@@ -216,6 +242,8 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG,
         out.append(t["complete"])
     lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
     heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
+    heads += [_fmt(t["tips"]["bleed"], dict(x, source=_track(x["source"]), tracks=[_track(f) for f in x["tracks"]]))
+              for x in g.get("bleed") or []]
     heads += [f"{_track(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
     if cut:
         heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())

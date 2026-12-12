@@ -38,6 +38,13 @@ META_CASES = [  # (file name, source type, date)
     ("ZOOM0007.WAV", "field_recorder", None),
     ("260311_001.WAV", "field_recorder", None),
 ]
+APP_CASES = [  # (file name, app)
+    ("WhatsApp Audio 2026-11-03 at 14.22.05.ogg", "whatsapp"), ("AUD-20261103-WA0002.m4a", "whatsapp"),
+    ("audio_2026-11-03_14-22-05.ogg", "telegram"), ("Audio Message.caf", "imessage"),
+    ("signal-2026-11-03-142205.m4a", "signal"), ("New Recording 3.m4a", "iphone_memo"),
+    ("riverside_guest_raw.wav", "riverside"), ("GMT20261103-142205_Recording.m4a", "zoom"),
+    ("ZOOM0001_Tr1.WAV", None),
+]
 
 
 def ff(*args: str) -> None:
@@ -106,6 +113,13 @@ def main() -> None:
     for name, kind, when in META_CASES:
         got = (e.source_type(name, {})[0], e.recorded_at(name, {})[0])
         rows.append(("Source type and date", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
+    for name, app in APP_CASES:
+        rows.append(("Messenger and remote apps", f"{name} → {app or 'none'}", e.source_app(name, {})[0] == app))
+    tr1 = [(i * 0.5, -20.0) for i in range(10)] + [(5 + i * 0.5, -45.0) for i in range(10)]
+    tr2 = [(i * 0.5, -28.0) for i in range(10)] + [(5 + i * 0.5, -20.0) for i in range(10)]
+    mt = e.multitrack_check([{"file": "Tr1", "content": "speech", "_levels": tr1}, {"file": "Tr2", "content": "speech", "_levels": tr2}])
+    rows.append(("Multitrack bleed", "Tr1 8 dB into Tr2 → bleed; Tr2 25 dB into Tr1 → clean",
+                 [b["source"] for b in mt.get("bleed", [])] == ["Tr1"]))
     # Project documents: made-up plan, script and outline in benchmarks/fixtures
     fix = Path(__file__).parent / "fixtures"
     idx = pd.build_index([(p.name, pd.read_text(p)) for p in sorted(fix.iterdir())])
