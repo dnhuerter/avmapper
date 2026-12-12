@@ -205,13 +205,12 @@ def quality(lv: list[tuple[float, float]], segments: list[dict], hall: str | Non
         return None
     median = speech[len(speech) // 2]
     voiced = [db for db in speech if db > median - 20]  # Sprechpausen innerhalb der Segmente raus
-    gaps = sorted(db for (t, db), sp in zip(lv, in_speech) if not sp) or sorted(db for _, db in lv)
-    noise = gaps[len(gaps) // 10]
-    snr = round(median - noise, 1)
+    gaps = sorted(db for (t, db), sp in zip(lv, in_speech) if not sp)
+    snr = round(median - gaps[len(gaps) // 10], 1) if len(gaps) >= 2 else None  # ohne Pausen kein Rauschboden
     mean = sum(voiced) / len(voiced)
     spread = round((sum((x - mean) ** 2 for x in voiced) / len(voiced)) ** 0.5, 1)
     note, why = 5, []
-    if snr < 20:
+    if snr is not None and snr < 20:
         note -= 1 if snr >= 10 else 2
         why.append(f"Rauschabstand {snr} dB")
     if spread > 6:
