@@ -31,6 +31,9 @@ def tokenize_name(text: str) -> set[str]:
 
 
 def _name_tokens(name: str) -> set[str]:
+    # Standardnamen von Sprachmemo-Apps: die Zahl ist ein Zähler, keine Folgennummer
+    if re.fullmatch(r"(neue aufnahme|new recording|recording|voice memo|sprachmemo)\s*\d*", Path(name).stem.lower()):
+        return set()
     # Gerätewörter, Zähler wie tr1/wa0001 und lange Ziffernfolgen (Datum, Uhrzeit) sind keine Folgensignale
     return {
         t for t in tokenize_name(Path(name).stem)
