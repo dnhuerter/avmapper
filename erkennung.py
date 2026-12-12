@@ -1,6 +1,7 @@
 """Dateierkennung und Skript-Zuordnung: Metadaten per ffprobe, Quelltyp, Aufnahmezeit, Konfidenzstufe."""
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -168,11 +169,11 @@ def content_kind(ratio: float | None, tags: list[tuple[str, float]]) -> str:
 
 # AudioSet-Klassen zur akustischen Umgebung → Raumhinweis
 ROOM_LABELS = {
-    "Inside, small room": "kleiner Raum/Studio",
-    "Inside, large room or hall": "Halle/großer Raum",
-    "Inside, public space": "öffentlicher Innenraum",
-    "Outside, urban or manmade": "draußen, Stadt",
-    "Outside, rural or natural": "draußen, Natur",
+    "Inside, small room": "kleinem Raum oder Studio",
+    "Inside, large room or hall": "Halle oder großem Raum",
+    "Inside, public space": "öffentlichem Innenraum",
+    "Outside, urban or manmade": "draußen in der Stadt",
+    "Outside, rural or natural": "draußen in der Natur",
 }
 
 
@@ -313,3 +314,63 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "begruendung": match["reason"],
         "_script": match["script"],
     }
+
+
+def script_fidelity(segments: list[dict], script_text: str | None) -> float | None:
+    """Wie wörtlich das Transkript dem Skript folgt, 0-1 (Wortfolge per difflib)."""
+    if not script_text or not segments:
+        return None
+    words = lambda t: re.findall(r"[a-zäöüß0-9]+", t.lower())  # noqa: E731
+    spoken = words(" ".join(s.get("text") or "" for s in segments))
+    return round(difflib.SequenceMatcher(None, words(script_text), spoken, autojunk=False).ratio(), 2) if spoken else None
+
+
+KIND_TEXT = {
+    "studio": "eine Studioaufnahme", "feldrecorder": "eine Feldaufnahme", "sprachmemo": "ein Sprachmemo",
+    "messenger": "eine Messenger-Sprachnachricht", "unbekannt": "eine Aufnahme unbekannter Herkunft",
+}
+
+
+def mail_text(rep: dict, ws: dict, link: str) -> str:
+    """Kurzer, lesbarer Absatz je Aufnahme statt einer Datenliste."""
+    when = rep.get("aufnahmezeit")
+    date = f" vom {when[8:10]}.{when[5:7]}.{when[:4]}" if when else ""
+    dev = f" ({rep['geraet']})" if rep.get("geraet") else ""
+    if rep.get("inhalt") == "atmo":
+        noises = ", ".join(n.rsplit(" ", 1)[0] for n in rep.get("geraeusche") or [])
+        first = f"Vermutlich eine Atmo ohne Sprache{dev}{date}" + (f", zu hören: {noises}." if noises else ".")
+    else:
+        first = f"Vermutlich {KIND_TEXT.get(rep.get('quelltyp'), KIND_TEXT['unbekannt'])}{dev}{date}."
+    out = [first]
+
+    g = rep.get("session") or {}
+    if g.get("art") and g["art"] != "einzeln":
+        others = [d for d in g["dateien"] if d != rep.get("datei")]
+        kind = "eines mehrspurigen Interviews" if g["art"] == "interview mehrspurig" else "einer Mehrspur-Session"
+        out.append(f"Teil {kind}, zusammen mit {', '.join(others)}" +
+                   (f"; Atmo-Spur: {', '.join(g['atmo'])}." if g.get("atmo") else "."))
+
+    q, r = rep.get("qualitaet"), rep.get("raum_hinweis")
+    if q:
+        word = {5: "sehr gut", 4: "gut", 3: "brauchbar"}.get(q["note"], "schwach")
+        out.append(f"Qualität {word}" + (f" ({', '.join(q['abzuege'])})." if q["abzuege"] else "."))
+    if r:
+        out.append(f"Klingt nach {r['raum']}, {r['hall']}.")
+    out.append("Endet möglicherweise mitten im Satz." if rep.get("abgebrochen") else
+               ("Vollständig." if rep.get("inhalt") == "sprache" else None))
+
+    fid = rep.get("skripttreue")
+    if rep.get("skript"):
+        how = (" und folgt ihm fast wörtlich" if fid and fid >= 0.85 else
+               f" und folgt ihm zu {fid:.0%}" if fid else "")
+        out.append(f"Passt zum Skript „{rep['skript']}“{how}" +
+                   (" (nur über den Dateinamen zugeordnet)." if rep.get("stufe") == "C" and not fid else "."))
+    else:
+        out.append("Kein Skript zugeordnet" + (f": {rep['begruendung'][0]}." if rep.get("begruendung") else "."))
+
+    out = [f"Neue Aufnahme „{rep.get('datei')}“", "", " ".join(x for x in out if x), ""]
+    if link:
+        out.append(f"Link: {link}")
+    out.append(f"Ordner fehlt: {ws['error']}" if ws.get("error") else
+               f"Ich habe dir den Ordner angelegt: {ws.get('episode_dir')}")
+    return "\n".join(line for line in out if line is not None)

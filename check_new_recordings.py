@@ -15,7 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from erkennung import describe, group_sessions, tokenize_name
+from erkennung import describe, group_sessions, mail_text, script_fidelity, tokenize_name
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -574,37 +574,11 @@ def send_email(subject: str, body: str) -> bool:
 
 
 def notify_new_recordings(processed: list[dict]) -> None:
-    lines = ["Folgende neue Audio-Aufnahme(n) wurden verarbeitet:", ""]
-    for item in processed:
-        f = item["file"]
-        script = item.get("script")
-        ws = item.get("workspace") or {}
-        lines.append(f"- Audio: {f.get('name')}")
-        lines.append(f"  Drive-Link: {f.get('webViewLink', '')}")
-        lines.append(f"  Skript: {script.get('name') if script else 'kein passendes Skript gefunden'}")
-        rep = item.get("report") or {}
-        lines.append(f"  Erkannt: {rep.get('quelltyp')}, {rep.get('geraet') or 'Gerät unbekannt'}, "
-                     f"Aufnahme {rep.get('aufnahmezeit') or '?'} ({rep.get('zeitquelle')}), {rep.get('dauer_s') or '?'} s")
-        lines.append(f"  Stufe {rep.get('stufe')}: {'; '.join(rep.get('begruendung') or [])}")
-        lines.append(f"  Inhalt: {rep.get('inhalt')} (Sprache {rep.get('sprachanteil')}), Geräusche: {', '.join(rep.get('geraeusche') or []) or '-'}")
-        if rep.get("raum_hinweis"):
-            r = rep["raum_hinweis"]
-            lines.append(f"  Raum (Schätzung): {r['raum']}, {r['hall']}")
-        if rep.get("qualitaet"):
-            q = rep["qualitaet"]
-            lines.append(f"  Qualität {q['note']}/5{': ' + ', '.join(q['abzuege']) if q['abzuege'] else ''}")
-        if rep.get("abgebrochen"):
-            lines.append("  Achtung: endet möglicherweise mitten im Satz")
-        if rep.get("session"):
-            g = rep["session"]
-            lines.append(f"  Session {g['id']}: {g['art']}, {len(g['dateien'])} Datei(en): {', '.join(g['dateien'])}")
-        if ws.get("error"):
-            lines.append(f"  Logic-Setup FEHLER: {ws['error']}")
-        else:
-            lines.append(f"  Episoden-Ordner: {ws.get('episode_dir')}")
-            lines.append(f"  Logic-Projekt: {ws.get('logic_path')}")
-        lines.append("")
-    send_email(f"[avmapper] {len(processed)} neue Folge(n) angelegt", "\n".join(lines))
+    parts = [mail_text(p.get("report") or {"datei": p["file"].get("name")}, p.get("workspace") or {},
+                       p["file"].get("webViewLink", "")) for p in processed]
+    subject = (f"[avmapper] Neue Aufnahme: {processed[0]['file'].get('name')}" if len(processed) == 1
+               else f"[avmapper] {len(processed)} neue Aufnahmen")
+    send_email(subject, "\n\n――――――――――\n\n".join(parts) + "\n")
 
 
 def notify_feedback_email(episode_name: str, feedback_file: Path, newly_formatted: list[dict], is_initial: bool = False) -> None:
@@ -780,6 +754,7 @@ def main() -> None:
             if local_script.suffix.lower() in {".txt", ".md"}:
                 script_text = local_script.read_text(encoding="utf-8", errors="ignore")
 
+        report["skripttreue"] = script_fidelity(segments, script_text)
         _, episode_slug = build_episode_names(local_audio, local_script)
         timestamp_prefix = datetime.now().strftime("%Y-%m-%d")
         episode_dir = SCHNITT_DIR / f"{timestamp_prefix}_{episode_slug}"

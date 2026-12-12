@@ -82,7 +82,7 @@ class ContentTest(unittest.TestCase):
 
     def test_room_hint(self):
         r = room_hint([("Inside, large room or hall", 0.4), ("Reverberation", 0.3)])
-        self.assertEqual((r["raum"], r["hall"]), ("Halle/großer Raum", "stark verhallt"))
+        self.assertEqual((r["raum"], r["hall"]), ("Halle oder großem Raum", "stark verhallt"))
         self.assertIsNone(room_hint([("Speech", 0.9)]))
 
     def test_tagger_subprocess(self):
@@ -95,6 +95,21 @@ class ContentTest(unittest.TestCase):
                 self.assertEqual(erkennung.tag_sounds(Path("x.wav"))[0], ("Waves, surf", 0.6))
             finally:
                 erkennung.TAGGER_PYTHON = old
+
+
+class MailTest(unittest.TestCase):
+    def test_reads_as_text(self):
+        rep = {"datei": "a.wav", "quelltyp": "studio", "inhalt": "sprache", "aufnahmezeit": "2026-11-03",
+               "qualitaet": {"note": 4, "abzuege": []}, "skript": "Folge 12.gdoc", "stufe": "C", "skripttreue": 0.9}
+        text = erkennung.mail_text(rep, {"episode_dir": "Schnitt/Folge 12"}, "https://example.org/x")
+        self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität gut. Vollständig. "
+                      "Passt zum Skript „Folge 12.gdoc“ und folgt ihm fast wörtlich.", text)
+        self.assertIn("Ich habe dir den Ordner angelegt: Schnitt/Folge 12", text)
+
+    def test_script_fidelity(self):
+        segs = [{"text": "Hallo und willkommen zur Folge"}]
+        self.assertEqual(erkennung.script_fidelity(segs, "Hallo und willkommen zur Folge."), 1.0)
+        self.assertIsNone(erkennung.script_fidelity(segs, None))
 
 
 class QualityTest(unittest.TestCase):
