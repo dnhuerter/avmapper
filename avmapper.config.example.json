@@ -2,6 +2,8 @@
   "_note": "Copy to avmapper.local.json (ignored by Git) and fill in. Environment variables take precedence. Keep passwords in the launchd plist or the keychain only.",
   "AVMAPPER_RECORDINGS_FOLDER_ID": "DRIVE_FOLDER_ID_RECORDINGS",
   "AVMAPPER_SCRIPTS_FOLDER_ID": "DRIVE_FOLDER_ID_SCRIPTS",
+  "AVMAPPER_PROJECT_FOLDER_ID": "DRIVE_FOLDER_ID_PROJECT",
+  "AVMAPPER_PROJECT_DIR": "",
   "AVMAPPER_ALLOWED_UPLOADER": "",
   "AVMAPPER_SCHNITT_DIR": "/Users/your-user/Projects/Edit",
   "AVMAPPER_LOGIC_TEMPLATE": "",

@@ -13,6 +13,13 @@
 | Source type and date | Recording_20261103_142205.m4a → voice_memo, 2026-11-03T14:22:05 | pass |
 | Source type and date | ZOOM0007.WAV → field_recorder, - | pass |
 | Source type and date | 260311_001.WAV → field_recorder, - | pass |
+| Project documents | Folge_12.txt → script | pass |
+| Project documents | Produktionsplan.csv → plan | pass |
+| Project documents | ideas.md → outline | pass |
+| Project documents | notes_week2.md → plan | pass |
+| Project documents | plan parsed → 4 entries, interview with 2 people and 2 tracks | pass |
+| Plan check | 1 of 2 planned interview tracks → heads-up 'missing tracks' | pass |
+| Plan check | recording on an unplanned day → no plan match | pass |
 | Audio | Speech detected (clean) → speech | pass |
 | Audio | Ambience detected (stereo noise) → ambience | pass |
 | Audio | Quality, clean → score ≥ 4 | pass |
@@ -21,4 +28,4 @@
 | Audio | Reverb, clean → dry | pass |
 | Audio | Multitrack interview grouped → 1 session, 3 tracks | pass |
 
-**18 / 18 passed**
+**25 / 25 passed**

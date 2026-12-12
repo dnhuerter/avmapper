@@ -22,11 +22,15 @@
     <key>WorkingDirectory</key>
     <string>/Users/your-user/avmapper</string>
 
-    <key>StartInterval</key>
-    <integer>300</integer>
-
-    <key>RunAtLoad</key>
-    <true/>
+    <!-- Once a day at 06:00 local time, so the update is there when work starts. If the Mac sleeps at 06:00,
+         launchd runs the job when it wakes. No new files, no mail. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>6</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
 
     <key>StandardOutPath</key>
     <string>/Users/your-user/avmapper/launchd.out.log</string>

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+from datetime import date
+
+from detection import _track_base
 
 LANG = os.environ.get("AVMAPPER_MAIL_LANG", "en")
 
@@ -23,8 +26,18 @@ TEXT = {
         "script": "Matches the script “{name}”", "literal": " and follows it almost word for word",
         "partly": " and follows it to {pct}", "name_only": " (matched by file name only).",
         "no_script": "No script assigned", "no_match": "no script name matches",
-        "tie": "tie between {names}", "new": "New recording “{file}”", "tip": "Tip: ",
+        "tie": "tie between {names}", "new": "New recording “{file}”", "tip": "Heads-up: ",
         "folder": "I created the folder for you: {path}", "folder_error": "Folder missing: {error}",
+        "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        "update": "Update on the recording from {day}: new files have landed.",
+        "update_nodate": "New files have landed.",
+        "interview_files": "The {device} files belong to an interview: {n} voice tracks are there ({tracks})",
+        "planned_interview": "The {device} files belong to the planned interview{place}: {tracks} {are} there",
+        "track_of": "{name}'s track ({track})", "are": ["is", "are"], "at": " at {place}",
+        "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
+        "ambience_short": ", but the ambience is shorter than the interview ({file}).",
+        "no_ambience": ", no ambience track.",
+        "track_quality": "Quality: {items}.", "device_files": "the",
         "subject_one": "[avmapper] New recording: {file}", "subject_many": "[avmapper] {n} new recordings",
         "ded": {"snr": "SNR {value} dB", "noise_floor": "noise floor {value} dBFS", "level_spread": "level spread {value} dB",
                 "reverberant": "reverberant", "very_reverberant": "very reverberant", "dnsmos": "DNSMOS {value}"},
@@ -34,6 +47,7 @@ TEXT = {
             "reverb": "the room is clearly audible: get closer to the mic or treat the room, de-reverb in the edit if needed",
             "disturbance": "outside noise ({sounds}): listen to that passage before editing",
             "level_spread": "voice level varies a lot: keep a constant distance to the mic, clip gain or leveler in the edit",
+            "missing_tracks": "the interview was planned with {planned} tracks, only {found} arrived",
         },
     },
     "de": {
@@ -53,8 +67,18 @@ TEXT = {
         "script": "Passt zum Skript „{name}“", "literal": " und folgt ihm fast wörtlich",
         "partly": " und folgt ihm zu {pct}", "name_only": " (nur über den Dateinamen zugeordnet).",
         "no_script": "Kein Skript zugeordnet", "no_match": "kein Skriptname passt",
-        "tie": "Gleichstand zwischen {names}", "new": "Neue Aufnahme „{file}“", "tip": "Tipp: ",
+        "tie": "Gleichstand zwischen {names}", "new": "Neue Aufnahme „{file}“", "tip": "Heads-up: ",
         "folder": "Ich habe dir den Ordner angelegt: {path}", "folder_error": "Ordner fehlt: {error}",
+        "weekdays": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+        "update": "Update zur Aufnahme vom {day}: Neue Files sind gelandet.",
+        "update_nodate": "Neue Files sind gelandet.",
+        "interview_files": "Die {device}-Dateien gehören zu einem Interview: {n} Sprecherspuren sind da ({tracks})",
+        "planned_interview": "Die {device}-Dateien gehören zum geplanten Interview{place}: {tracks} {are} da",
+        "track_of": "die Spur von {name} ({track})", "are": ["ist", "sind"], "at": " in {place}",
+        "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
+        "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
+        "no_ambience": ", keine Atmo-Spur.",
+        "track_quality": "Qualität: {items}.", "device_files": "",
         "subject_one": "[avmapper] Neue Aufnahme: {file}", "subject_many": "[avmapper] {n} neue Aufnahmen",
         "ded": {"snr": "Rauschabstand {value} dB", "noise_floor": "Grundrauschen {value} dBFS",
                 "level_spread": "Pegelschwankung {value} dB", "reverberant": "verhallt",
@@ -65,6 +89,7 @@ TEXT = {
             "reverb": "Raum ist deutlich hörbar: näher ans Mikro oder Raum dämpfen, im Schnitt ggf. De-Reverb",
             "disturbance": "Störgeräusch von außen ({sounds}): Stelle vor dem Schnitt anhören",
             "level_spread": "Stimme schwankt stark im Pegel: Abstand zum Mikro konstant halten, im Schnitt Clip-Gain/Leveler",
+            "missing_tracks": "Interview war mit {planned} Spuren geplant, nur {found} ist da",
         },
     },
 }
@@ -130,4 +155,72 @@ def mail_text(rep: dict, ws: dict, link: str, lang: str = LANG) -> str:
         lines.append(f"Link: {link}")
     lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else
                  t["folder"].format(path=ws.get("episode_dir")))
+    return "\n".join(lines)
+
+
+def _day(when: str, t: dict, lang: str) -> str:
+    d = date.fromisoformat(when[:10])
+    return f"{t['weekdays'][d.weekday()]}, " + (t["date"](when).replace(" vom ", "").strip() if lang == "de" else when[:10])
+
+
+def _track(name: str) -> str:
+    """Short track label: ZOOM0001_Tr1.WAV → Tr1 (whole name if there is no track suffix)."""
+    stem = name.rsplit(".", 1)[0]
+    return stem[len(_track_base(name)):].lstrip("_- ") or name
+
+
+def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG, plan: dict | None = None) -> str:
+    """One update per session. Interviews get no script check: scripts only matter for host/narration takes.
+    plan = project_docs.plan_check() result: names per track and what is missing."""
+    t, plan = TEXT[lang], plan or {}
+    g = reps[0].get("session") or {}
+    if g.get("kind") != "multitrack_interview" and plan.get("kind") != "interview":
+        return "\n\n".join(mail_text(r, ws, link, lang) for r, link in zip(reps, links))
+    when = next((r["recorded_at"] for r in reps if r.get("recorded_at")), None)
+    voices = [r for r in reps if r.get("content") == "speech"]
+    amb = [r for r in reps if r.get("content") == "ambience"]
+    dev = next((r["device"] for r in reps if r.get("device")), "") or ""
+    out = [t["update"].format(day=_day(when, t, lang)) if when else t["update_nodate"]]
+    names = plan.get("names") or {}
+    if names:
+        place = (plan.get("entry") or {}).get("location")
+        tracks = [t["track_of"].format(name=names[r["file"]]["name"], track=_track(r["file"])) if r["file"] in names
+                  else _track(r["file"]) for r in voices]
+        line = t["planned_interview"].format(device=dev or "Zoom", place=t["at"].format(place=place) if place else "",
+                                             tracks=" & ".join(tracks), are=t["are"][len(voices) > 1])
+    else:
+        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(_track(r["file"]) for r in voices))
+    if amb:
+        longest = max(r.get("duration_s") or 0 for r in voices) if voices else 0
+        short = (amb[0].get("duration_s") or 0) < longest - 1
+        line += t["ambience_short" if short else "ambience_ok"].format(file=_track(amb[0]["file"]))
+    else:
+        line += t["no_ambience"]
+    out.append(line)
+    items = []
+    for r in voices:
+        q = r.get("quality")
+        if q:
+            ded = [_fmt(t["ded"][d["code"]], d) for d in q["deductions"]]
+            items.append(f"{_track(r['file'])} {t['score'].get(q['score'], t['score_low'])}" + (f" ({', '.join(ded)})" if ded else ""))
+    if items:
+        out.append(t["track_quality"].format(items=", ".join(items)))
+    r0 = next((r.get("room") for r in voices if r.get("room")), None)
+    if r0 and (r0.get("place") or r0.get("reverb")):
+        place = t["place"].get(r0.get("place")) if r0.get("place") else None
+        reverb = t["reverb"].get(r0.get("reverb")) if r0.get("reverb") else None
+        out.append(t["sounds_like"] + (t["like"].format(place=place) if place else "") + ("," if place and reverb else "")
+                   + (f" {reverb}" if reverb else "") + ".")
+    cut = [_track(r["file"]) for r in voices if r.get("cut_off")]
+    if voices and all(r.get("cut_off") is False for r in voices):
+        out.append(t["complete"])
+    lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
+    heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
+    heads += [f"{_track(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
+    if cut:
+        heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())
+    if heads:
+        lines += [t["tip"] + "; ".join(heads) + ".", ""]
+    lines += [f"Link: {link}" for link in links if link]
+    lines.append(t["folder_error"].format(error=ws["error"]) if ws.get("error") else t["folder"].format(path=ws.get("episode_dir")))
     return "\n".join(lines)
