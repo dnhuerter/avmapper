@@ -15,7 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
-from erkennung import describe, tokenize_name
+from erkennung import describe, group_sessions, tokenize_name
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -304,7 +304,7 @@ def transcribe_with_segments(audio_path: Path) -> list[dict]:
         "res = mlx_whisper.transcribe(audio_16k, path_or_hf_repo=model_repo, language='de')\n"
         "segs = []\n"
         "for s in (res.get('segments') or []):\n"
-        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip()})\n"
+        "    segs.append({'start': float(s.get('start', 0.0) or 0.0), 'end': float(s.get('end', 0.0) or 0.0), 'text': str(s.get('text', '') or '').strip(), 'no_speech_prob': float(s.get('no_speech_prob', 0.0) or 0.0)})\n"
         "print(json.dumps(segs, ensure_ascii=False))\n"
     )
     env = os.environ.copy()
@@ -586,6 +586,13 @@ def notify_new_recordings(processed: list[dict]) -> None:
         lines.append(f"  Erkannt: {rep.get('quelltyp')}, {rep.get('geraet') or 'Gerät unbekannt'}, "
                      f"Aufnahme {rep.get('aufnahmezeit') or '?'} ({rep.get('zeitquelle')}), {rep.get('dauer_s') or '?'} s")
         lines.append(f"  Stufe {rep.get('stufe')}: {'; '.join(rep.get('begruendung') or [])}")
+        lines.append(f"  Inhalt: {rep.get('inhalt')} (Sprache {rep.get('sprachanteil')}), Geräusche: {', '.join(rep.get('geraeusche') or []) or '-'}")
+        if rep.get("raum_hinweis"):
+            r = rep["raum_hinweis"]
+            lines.append(f"  Raum (Schätzung): {r['raum']}, {r['hall']}")
+        if rep.get("session"):
+            g = rep["session"]
+            lines.append(f"  Session {g['id']}: {g['art']}, {len(g['dateien'])} Datei(en): {', '.join(g['dateien'])}")
         if ws.get("error"):
             lines.append(f"  Logic-Setup FEHLER: {ws['error']}")
         else:
@@ -746,7 +753,8 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         local_audio = download_file(service, file_id, DOWNLOAD_DIR / name)
-        report = describe(local_audio, scripts)
+        segments = transcribe_with_segments(local_audio)  # Transkript zuerst: Grundlage für Sprache/Atmo
+        report = describe(local_audio, scripts, segments)
         matched_script = report.pop("_script")
         local_script: Path | None = None
         script_text: str | None = None
@@ -789,6 +797,10 @@ def main() -> None:
 
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
+
+    sessions = group_sessions([p["report"] for p in processed])
+    for p in processed:
+        p["report"]["session"] = next((g for g in sessions if p["report"]["datei"] in g["dateien"]), None)
 
     if processed:
         names = ", ".join(p["file"].get("name", "") for p in processed)

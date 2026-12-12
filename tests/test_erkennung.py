@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from erkennung import describe, match_script, recorded_at, source_type  # noqa: E402
+import erkennung  # noqa: E402
+from erkennung import (content_kind, describe, group_sessions, match_script, recorded_at,  # noqa: E402
+                       room_hint, source_type, speech_ratio)
 
 SCRIPTS = [{"name": "Folge 12 Bahnhof.gdoc"}, {"name": "Folge 13 Flughafen.gdoc"}]
 
@@ -46,6 +48,53 @@ class MetaTest(unittest.TestCase):
         self.assertEqual((r["quelltyp"], r["geraet"]), ("feldrecorder", "ZOOM F6"))
         self.assertEqual((r["aufnahmezeit"], r["zeitquelle"]), ("2026-11-03T14:22:05", "BWF bext"))
         self.assertEqual((r["dauer_s"], r["sample_rate"], r["stufe"]), (1.0, 48000, "D"))
+
+
+class SessionTest(unittest.TestCase):
+    def rep(self, name, ch, inhalt, dauer=600.0, t="2026-11-03T14:22:05"):
+        return {"datei": name, "geraet": "ZOOM F6", "quelltyp": "feldrecorder", "aufnahmezeit": t,
+                "dauer_s": dauer, "kanaele": ch, "inhalt": inhalt}
+
+    def test_interview_with_atmo(self):
+        g = group_sessions([
+            self.rep("ZOOM0001_Tr1.WAV", 1, "sprache"), self.rep("ZOOM0001_Tr2.WAV", 1, "sprache"),
+            self.rep("ZOOM0001_TrLR.WAV", 2, "atmo"),
+            self.rep("ZOOM0002_Tr1.WAV", 1, "sprache", dauer=120.0, t="2026-11-03T16:00:00"),
+        ])
+        self.assertEqual(len(g), 2)
+        self.assertEqual((g[0]["art"], g[0]["atmo"], g[0]["sessions_am_tag_mit_geraet"]),
+                         ("interview mehrspurig", ["ZOOM0001_TrLR.WAV"], 2))
+        self.assertEqual(g[1]["art"], "einzeln")
+
+    def test_other_day_not_grouped(self):
+        g = group_sessions([self.rep("ZOOM0001_Tr1.WAV", 1, "sprache"),
+                            self.rep("ZOOM0001_Tr2.WAV", 1, "sprache", t="2026-11-04T14:22:05")])
+        self.assertEqual(len(g), 2)
+
+
+class ContentTest(unittest.TestCase):
+    def test_speech_ratio_ignores_no_speech(self):
+        segs = [{"start": 0, "end": 30, "text": "Hallo und willkommen"},
+                {"start": 30, "end": 60, "text": "Untertitel", "no_speech_prob": 0.9}]
+        self.assertEqual(speech_ratio(segs, 100.0), 0.3)
+        self.assertEqual(content_kind(0.0, [("Waves, surf", 0.6)]), "atmo")
+        self.assertEqual(content_kind(0.0, [("Speech", 0.8)]), "sprache")
+
+    def test_room_hint(self):
+        r = room_hint([("Inside, large room or hall", 0.4), ("Reverberation", 0.3)])
+        self.assertEqual((r["raum"], r["hall"]), ("Halle/großer Raum", "stark verhallt"))
+        self.assertIsNone(room_hint([("Speech", 0.9)]))
+
+    def test_tagger_subprocess(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "python"
+            fake.write_text('#!/bin/sh\necho \'[["Waves, surf", 0.6], ["Outside, rural or natural", 0.3]]\'\n')
+            fake.chmod(0o755)
+            old, erkennung.TAGGER_PYTHON = erkennung.TAGGER_PYTHON, fake
+            try:
+                self.assertEqual(erkennung.tag_sounds(Path("x.wav"))[0], ("Waves, surf", 0.6))
+            finally:
+                erkennung.TAGGER_PYTHON = old
 
 
 if __name__ == "__main__":

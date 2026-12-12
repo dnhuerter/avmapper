@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 
 FFPROBE = os.environ.get("AVMAPPER_FFPROBE") or shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
+# Eigene venv für die Geräuscherkennung (PANNs), Einrichtung siehe TAGGER_CODE
+TAGGER_PYTHON = Path(os.environ.get("AVMAPPER_TAGGER_PYTHON") or Path(__file__).resolve().parent / ".venv-geraeusche/bin/python")
 
 # Wörter, die Geräte und Apps in Dateinamen schreiben; sie sagen nichts über die Folge
 GENERIC_TOKENS = {
@@ -111,9 +113,124 @@ def match_script(audio_name: str, scripts: list[dict], min_score: float = 0.4) -
             "reason": [f"Dateiname {best_score:.0%} ({', '.join(words)})"]}
 
 
-def describe(audio_path: Path, scripts: list[dict]) -> dict:
+# Läuft in TAGGER_PYTHON. Einrichtung einmalig:
+#   python3 -m venv .venv-geraeusche && .venv-geraeusche/bin/pip install panns_inference torch
+# Modell (ca. 330 MB) und Klassenliste lädt der erste Lauf nach ~/panns_data.
+TAGGER_CODE = r"""
+import json, sys, urllib.request
+from pathlib import Path
+d = Path.home() / "panns_data"; d.mkdir(exist_ok=True)
+for name, url in [("class_labels_indices.csv", "http://storage.googleapis.com/us_audioset/youtube_corpus/v1/csv/class_labels_indices.csv"),
+                  ("Cnn14_mAP=0.431.pth", "https://zenodo.org/record/3987831/files/Cnn14_mAP%3D0.431.pth?download=1")]:
+    if not (d / name).exists() or (name.endswith(".pth") and (d / name).stat().st_size < 3e8):
+        urllib.request.urlretrieve(url, d / name)
+import librosa
+from panns_inference import AudioTagging
+audio, _ = librosa.load(sys.argv[1], sr=32000, mono=True, duration=600)
+scores, _ = AudioTagging(device="cpu").inference(audio[None, :])
+from panns_inference.config import labels
+print(json.dumps(sorted([(l, round(float(x), 3)) for l, x in zip(labels, scores[0]) if x >= 0.02], key=lambda x: -x[1])))
+"""
+
+
+def tag_sounds(audio_path: Path) -> list[tuple[str, float]]:
+    """AudioSet-Geräuschklassen (englisch) mit Score, beste zuerst. Leer, wenn die venv fehlt."""
+    if not TAGGER_PYTHON.exists():
+        return []
+    try:
+        out = subprocess.run([str(TAGGER_PYTHON), "-c", TAGGER_CODE, str(audio_path)],
+                             capture_output=True, text=True, check=True, timeout=1800).stdout
+        return [tuple(x) for x in json.loads(out.strip().splitlines()[-1])]
+    except Exception:
+        return []
+
+
+def speech_ratio(segments: list[dict], duration_s: float | None) -> float | None:
+    """Anteil der Länge mit erkannter Sprache. Whisper-Segmente mit hoher no_speech_prob zählen nicht."""
+    if not duration_s:
+        return None
+    spoken = sum(
+        float(s.get("end", 0)) - float(s.get("start", 0))
+        for s in segments or []
+        if len((s.get("text") or "").strip()) >= 3 and float(s.get("no_speech_prob", 0) or 0) < 0.6
+    )
+    return round(min(1.0, spoken / duration_s), 2)
+
+
+def content_kind(ratio: float | None, tags: list[tuple[str, float]]) -> str:
+    speech_tag = next((sc for lb, sc in tags if lb == "Speech"), None)
+    if ratio is None:
+        return "unbekannt"
+    if ratio < 0.1 and (speech_tag is None or speech_tag < 0.3):
+        return "atmo"
+    return "sprache"
+
+
+# AudioSet-Klassen zur akustischen Umgebung → Raumhinweis
+ROOM_LABELS = {
+    "Inside, small room": "kleiner Raum/Studio",
+    "Inside, large room or hall": "Halle/großer Raum",
+    "Inside, public space": "öffentlicher Innenraum",
+    "Outside, urban or manmade": "draußen, Stadt",
+    "Outside, rural or natural": "draußen, Natur",
+}
+
+
+def room_hint(tags: list[tuple[str, float]]) -> dict | None:
+    """Raumschätzung aus PANNs-Scores. Nur ein Hinweis für die Bewertung, keine Tatsache."""
+    t = dict(tags)
+    room = max(ROOM_LABELS, key=lambda k: t.get(k, 0.0))
+    if t.get(room, 0.0) < 0.05:
+        return None
+    hall = max(t.get("Reverberation", 0.0), t.get("Echo", 0.0))
+    return {"raum": ROOM_LABELS[room], "score": t[room],
+            "hall": "stark verhallt" if hall >= 0.2 else "verhallt" if hall >= 0.05 else "eher trocken"}
+
+
+def _track_base(name: str) -> str:
+    # ZOOM0001_Tr1 / _TrLR / -Mic2 / _L → zoom0001
+    return re.sub(r"([_\- ](tr\d+|tr[lr]+|ch\d+|mic\d*|[lr]|\d{1,2}))+$", "", Path(name).stem.lower())
+
+
+def group_sessions(reports: list[dict]) -> list[dict]:
+    """Mehrspur-Sessions: gleiches Gerät, gleicher Tag, gleiche Länge (±1 s) und gleicher Startpunkt oder Namensstamm."""
+    clusters: list[list[dict]] = []
+    for r in reports:
+        day = (r.get("aufnahmezeit") or "")[:10]
+        for c in clusters:
+            o = c[0]
+            same_dev = (r.get("geraet") or r.get("quelltyp")) == (o.get("geraet") or o.get("quelltyp"))
+            same_len = r.get("dauer_s") and o.get("dauer_s") and abs(r["dauer_s"] - o["dauer_s"]) <= 1.0
+            same_start = len(r.get("aufnahmezeit") or "") > 10 and r["aufnahmezeit"] == o.get("aufnahmezeit")
+            if day and day == (o.get("aufnahmezeit") or "")[:10] and same_dev and same_len and (
+                    same_start or _track_base(r["datei"]) == _track_base(o["datei"])):
+                c.append(r)
+                break
+        else:
+            clusters.append([r])
+    groups = []
+    for c in clusters:
+        o = c[0]
+        day, dev = (o.get("aufnahmezeit") or "")[:10], o.get("geraet") or o.get("quelltyp")
+        speech = [r["datei"] for r in c if r.get("inhalt") == "sprache"]
+        art = "einzeln" if len(c) == 1 else ("interview mehrspurig" if len(speech) >= 2 else "mehrspur")
+        groups.append({
+            "id": f"{day or 'ohne-datum'}_{_track_base(o['datei'])}",
+            "art": art,
+            "dateien": [r["datei"] for r in c],
+            "atmo": [r["datei"] for r in c if r.get("inhalt") == "atmo"],
+            "sessions_am_tag_mit_geraet": sum(
+                1 for k in clusters if day and (k[0].get("aufnahmezeit") or "")[:10] == day
+                and (k[0].get("geraet") or k[0].get("quelltyp")) == dev),
+        })
+    return groups
+
+
+def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None = None) -> dict:
     """Alles, was avmapper zu einer Aufnahme weiß, als Bericht-dict (ohne Skript-Objekt)."""
     info = probe(audio_path)
+    ratio = speech_ratio(segments or [], info.get("duration_s"))
+    tags = tag_sounds(audio_path)
     kind, device = source_type(audio_path.name, info)
     when, when_src = recorded_at(audio_path.name, info)
     match = match_script(audio_path.name, scripts)
@@ -127,6 +244,10 @@ def describe(audio_path: Path, scripts: list[dict]) -> dict:
         "codec": info.get("codec"),
         "kanaele": info.get("channels"),
         "sample_rate": info.get("sample_rate"),
+        "sprachanteil": ratio,
+        "inhalt": content_kind(ratio, tags),
+        "geraeusche": [f"{lb} {sc:.2f}" for lb, sc in tags if sc >= 0.1 and lb not in ROOM_LABELS][:5],
+        "raum_hinweis": room_hint(tags),
         "skript": (match["script"] or {}).get("name"),
         "stufe": match["stage"],
         "score": match["score"],
