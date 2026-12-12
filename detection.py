@@ -18,6 +18,14 @@ ANALYSIS_PYTHON = Path(os.environ.get("AVMAPPER_ANALYSIS_PYTHON")
 NOISE_FLOOR_STUDIO = float(os.environ.get("AVMAPPER_NOISE_FLOOR_STUDIO", "-60"))
 NOISE_FLOOR_OTHER = float(os.environ.get("AVMAPPER_NOISE_FLOOR", "-50"))
 C50_MIN = float(os.environ.get("AVMAPPER_C50_MIN", "15"))
+# Phones and messengers compress hard: judge them by their own, milder standard
+NOISE_FLOOR_MOBILE = float(os.environ.get("AVMAPPER_NOISE_FLOOR_MOBILE", "-40"))
+MOBILE_MAX_S = float(os.environ.get("AVMAPPER_MOBILE_MAX_S", "120"))  # longer than this: heads-up for broadcast use
+
+
+def noise_limit(kind: str | None) -> float:
+    return {"studio": NOISE_FLOOR_STUDIO, "messenger": NOISE_FLOOR_MOBILE, "voice_memo": NOISE_FLOOR_MOBILE}.get(
+        kind or "", NOISE_FLOOR_OTHER)
 
 # Words that devices and apps put into file names; they say nothing about the episode
 GENERIC_TOKENS = {
@@ -81,11 +89,47 @@ def recorded_at(name: str, info: dict) -> tuple[str | None, str]:
     return None, "unknown"
 
 
+# (app, source type, file name pattern); first match wins
+APP_PATTERNS = [
+    ("whatsapp", "messenger", r"^(ptt|aud)-\d{8}-wa\d+|^whatsapp (audio|ptt)"),
+    ("telegram", "messenger", r"^(audio|voice)_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}|telegram"),
+    ("signal", "messenger", r"^signal-\d{4}-\d{2}-\d{2}"),
+    ("imessage", "messenger", r"^audio message"),
+    ("riverside", "remote", r"riverside"),
+    ("zencastr", "remote", r"zencastr"),
+    ("squadcast", "remote", r"squadcast"),
+    ("cleanfeed", "remote", r"cleanfeed"),
+    ("zoom", "remote", r"^gmt\d{8}-\d{6}|^audio_only|^audio[a-z]+\d{5,}|zoom meeting"),
+    ("teams", "remote", r"meeting recording|teams"),
+    ("iphone_memo", "voice_memo", r"^(neue aufnahme|new recording)\b"),
+    ("android_recorder", "voice_memo", r"^(recording_\d{8}|voice ?\d+|sprachmemo)"),
+]
+
+
+def source_app(name: str, info: dict) -> tuple[str | None, str | None]:
+    """(app, source type) from file name, extension and encoder tag. (None, None) if nothing fits."""
+    stem, ext = Path(name).stem.lower(), Path(name).suffix.lower()
+    encoder = ((info.get("tags") or {}).get("encoder") or "").lower()
+    if "voicememos" in encoder:
+        return "iphone_memo", "voice_memo"
+    for app, kind, rx in APP_PATTERNS:
+        if re.search(rx, stem):
+            return app, kind
+    if ext == ".oga":
+        return "telegram", "messenger"
+    if ext == ".caf" or info.get("codec") in ("amr_nb", "amr_wb"):
+        return "imessage", "messenger"
+    return None, None
+
+
 def source_type(name: str, info: dict) -> tuple[str, str]:
     """(source type, device). Order: embedded device data, technical profile, file name."""
     tags = info.get("tags") or {}
     stem = Path(name).stem.lower()
     device = tags.get("encoded_by") or tags.get("originator") or ""
+    app_kind = source_app(name, info)[1]
+    if app_kind:
+        return app_kind, device
     codec, channels, rate = info.get("codec"), info.get("channels"), info.get("bit_rate") or 0
     if device and re.search(r"zoom|tascam|sound ?devices|roland|marantz|sony|olympus|h[1-6]n?\b|f[3-8]\b|dr-", device.lower()):
         return "field_recorder", device
@@ -183,7 +227,7 @@ def levels(path: Path) -> list[tuple[float, float]]:
 
 
 def quality(lv: list[tuple[float, float]], segments: list[dict], room: dict | None = None,
-            ana: dict | None = None, studio: bool = False) -> dict | None:
+            ana: dict | None = None, kind: str | None = None) -> dict | None:
     """Score 1-5 over speech passages only. SNR preferably from Brouhaha, noise floor from the pauses (ffmpeg)."""
     ana = ana or {}
     spans = [(float(s["start"]), float(s["end"])) for s in segments or []
@@ -202,7 +246,8 @@ def quality(lv: list[tuple[float, float]], segments: list[dict], room: dict | No
     mean = sum(voiced) / len(voiced)
     spread = round((sum((x - mean) ** 2 for x in voiced) / len(voiced)) ** 0.5, 1)
     mos = (ana.get("dnsmos") or {}).get("ovr")
-    limit = NOISE_FLOOR_STUDIO if studio else NOISE_FLOOR_OTHER
+    limit = noise_limit(kind)
+    mobile = kind in ("messenger", "voice_memo")
     score, why = 5, []
     if snr is not None and snr < 20:
         score -= 1 if snr >= 10 else 2
@@ -217,7 +262,7 @@ def quality(lv: list[tuple[float, float]], segments: list[dict], room: dict | No
     if reverb in ("reverberant", "very_reverberant"):
         score -= 2 if reverb == "very_reverberant" else 1
         why.append({"code": reverb})
-    if mos is not None and mos < 3:
+    if mos is not None and mos < (2.5 if mobile else 3):  # codec-limited audio scores lower by nature
         score -= 1
         why.append({"code": "dnsmos", "value": mos})
     return {"score": max(1, score), "snr_db": snr, "noise_floor_dbfs": floor,
@@ -259,7 +304,7 @@ DISTURBANCES = {"Traffic noise, roadway noise", "Vehicle", "Siren", "Dog", "Air 
 def tips(rep: dict) -> list[dict]:
     """Concrete hints for the mail, only when something stands out."""
     q, r, out = rep.get("quality") or {}, rep.get("room") or {}, []
-    limit = NOISE_FLOOR_STUDIO if rep.get("source_type") == "studio" else NOISE_FLOOR_OTHER
+    limit = noise_limit(rep.get("source_type"))
     if q.get("noise_floor_dbfs") is not None and q["noise_floor_dbfs"] > limit:
         out.append({"code": "noise_floor", "value": q["noise_floor_dbfs"], "limit": limit})
     elif q.get("snr_db") is not None and q["snr_db"] < 20:
@@ -272,7 +317,49 @@ def tips(rep: dict) -> list[dict]:
         out.append({"code": "disturbance", "sounds": noise})
     if q.get("level_spread_db") and q["level_spread_db"] > 6:
         out.append({"code": "level_spread"})
+    if rep.get("source_type") in ("messenger", "voice_memo") and (rep.get("duration_s") or 0) > MOBILE_MAX_S:
+        out.append({"code": "mobile_long", "minutes": round(rep["duration_s"] / 60)})
+    if rep.get("source_type") == "remote":
+        out.append({"code": "remote"})
     return out
+
+
+BLEED_MIN_DB = float(os.environ.get("AVMAPPER_BLEED_MIN_DB", "15"))  # less separation than this between mics = bleed
+
+
+def multitrack_check(reports: list[dict]) -> dict:
+    """Parallel voice tracks of one session: who is in front when, and how much each mic picks up the others.
+    Needs the half-second levels (report["_levels"]) and assumes the tracks start together (same session)."""
+    voices = [r for r in reports if r.get("content") == "speech" and r.get("_levels")]
+    if len(voices) < 2:
+        return {}
+    n = min(len(r["_levels"]) for r in voices)
+    grid = [[r["_levels"][i][1] for r in voices] for i in range(n)]
+    active = [row for row in grid if max(row) > -45]  # someone is talking
+    if not active:
+        return {}
+    lead = [row.index(max(row)) for row in active]
+    share = {voices[i]["file"]: round(lead.count(i) / len(active), 2) for i in range(len(voices))}
+    bleed = []
+    for a, ra in enumerate(voices):
+        diffs = sorted(row[a] - row[b] for row, who in zip(active, lead) if who == a for b in range(len(voices)) if b != a)
+        if len(diffs) >= 4:
+            gap = round(diffs[len(diffs) // 2], 1)
+            if gap < BLEED_MIN_DB:
+                others = [r["file"] for b, r in enumerate(voices) if b != a]
+                bleed.append({"code": "bleed", "source": ra["file"], "tracks": others, "db": gap})
+    return {"lead_share": share, "bleed": bleed}
+
+
+def link_double_enders(reports: list[dict]) -> None:
+    """Remote recordings: look for a local recording of the same day and length (±10 %) as backup/double-ender."""
+    for r in reports:
+        if r.get("source_type") != "remote" or not r.get("recorded_at") or not r.get("duration_s"):
+            continue
+        local = [o["file"] for o in reports if o is not r and o.get("source_type") != "remote"
+                 and (o.get("recorded_at") or "")[:10] == r["recorded_at"][:10]
+                 and o.get("duration_s") and abs(o["duration_s"] - r["duration_s"]) <= 0.1 * r["duration_s"]]
+        r.setdefault("tips", []).append({"code": "remote_local", "files": local} if local else {"code": "remote_no_local"})
 
 
 def _track_base(name: str) -> str:
@@ -327,11 +414,14 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
     tags = [tuple(t) for t in ana.get("tags") or []]
     room = room_hint(tags, bh.get("c50_db"))
     kind, device = source_type(audio_path.name, info)
+    app = source_app(audio_path.name, info)[0]
+    lv = levels(audio_path)
     when, when_src = recorded_at(audio_path.name, info)
     match = match_script(audio_path.name, scripts)
     rep = {
         "file": audio_path.name,
         "source_type": kind,
+        "source_app": app,
         "device": device or None,
         "recorded_at": when,
         "time_source": when_src,
@@ -343,7 +433,7 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "content": content_kind(ratio, tags),
         "sounds": [(lb, sc) for lb, sc in tags if sc >= 0.1 and lb not in ROOM_LABELS][:5],
         "room": room,
-        "quality": quality(levels(audio_path), spans, room, ana, studio=kind == "studio"),
+        "quality": quality(lv, spans, room, ana, kind=kind),
         "cut_off": looks_cut_off(segments, info.get("duration_s")) if segments else None,  # needs a transcript
         "script": (match["script"] or {}).get("name"),
         "stage": match["stage"],
@@ -351,6 +441,7 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "reason": match["reason"],
         "analysis_errors": ana.get("errors") or None,
         "_script": match["script"],
+        "_levels": lv,  # kept in memory for the multitrack check, not written to the report file
     }
     rep["tips"] = tips(rep)
     return rep

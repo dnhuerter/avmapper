@@ -13,6 +13,16 @@
 | Source type and date | Recording_20261103_142205.m4a → voice_memo, 2026-11-03T14:22:05 | pass |
 | Source type and date | ZOOM0007.WAV → field_recorder, - | pass |
 | Source type and date | 260311_001.WAV → field_recorder, - | pass |
+| Messenger and remote apps | WhatsApp Audio 2026-11-03 at 14.22.05.ogg → whatsapp | pass |
+| Messenger and remote apps | AUD-20261103-WA0002.m4a → whatsapp | pass |
+| Messenger and remote apps | audio_2026-11-03_14-22-05.ogg → telegram | pass |
+| Messenger and remote apps | Audio Message.caf → imessage | pass |
+| Messenger and remote apps | signal-2026-11-03-142205.m4a → signal | pass |
+| Messenger and remote apps | New Recording 3.m4a → iphone_memo | pass |
+| Messenger and remote apps | riverside_guest_raw.wav → riverside | pass |
+| Messenger and remote apps | GMT20261103-142205_Recording.m4a → zoom | pass |
+| Messenger and remote apps | ZOOM0001_Tr1.WAV → none | pass |
+| Multitrack bleed | Tr1 8 dB into Tr2 → bleed; Tr2 25 dB into Tr1 → clean | pass |
 | Project documents | Folge_12.txt → script | pass |
 | Project documents | Produktionsplan.csv → plan | pass |
 | Project documents | ideas.md → outline | pass |
@@ -28,4 +38,4 @@
 | Audio | Reverb, clean → dry | pass |
 | Audio | Multitrack interview grouped → 1 session, 3 tracks | pass |
 
-**25 / 25 passed**
+**35 / 35 passed**
