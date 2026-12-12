@@ -81,26 +81,27 @@ class ContentTest(unittest.TestCase):
         self.assertEqual(content_kind(0.0, [("Speech", 0.8)]), "sprache")
 
     def test_room_hint(self):
-        r = room_hint([("Inside, large room or hall", 0.4), ("Reverberation", 0.3)])
+        r = room_hint([("Inside, large room or hall", 0.4), ("Reverberation", 0.3)])  # ohne C50: PANNs
         self.assertEqual((r["raum"], r["hall"]), ("Halle oder großem Raum", "stark verhallt"))
-        self.assertIsNone(room_hint([("Speech", 0.9)]))
+        self.assertEqual(room_hint([("Speech", 0.9)])["raum"], None)
+        self.assertIsNone(room_hint([]))
 
     def test_tagger_subprocess(self):
         with tempfile.TemporaryDirectory() as d:
             fake = Path(d) / "python"
-            fake.write_text('#!/bin/sh\necho \'[["Waves, surf", 0.6], ["Outside, rural or natural", 0.3]]\'\n')
+            fake.write_text('#!/bin/sh\necho \'{"tags": [["Waves, surf", 0.6]], "brouhaha": {"c50_db": 30.0}}\'\n')
             fake.chmod(0o755)
-            old, erkennung.TAGGER_PYTHON = erkennung.TAGGER_PYTHON, fake
+            old, erkennung.ANALYSE_PYTHON = erkennung.ANALYSE_PYTHON, fake
             try:
-                self.assertEqual(erkennung.tag_sounds(Path("x.wav"))[0], ("Waves, surf", 0.6))
+                self.assertEqual(erkennung.analyse(Path("x.wav"))["tags"][0], ["Waves, surf", 0.6])
             finally:
-                erkennung.TAGGER_PYTHON = old
+                erkennung.ANALYSE_PYTHON = old
 
 
 class MailTest(unittest.TestCase):
     def test_reads_as_text(self):
         rep = {"datei": "a.wav", "quelltyp": "studio", "inhalt": "sprache", "aufnahmezeit": "2026-11-03",
-               "qualitaet": {"note": 4, "abzuege": []}, "skript": "Folge 12.gdoc", "stufe": "C", "skripttreue": 0.9}
+               "qualitaet": {"note": 4, "abzuege": []}, "abgebrochen": False, "skript": "Folge 12.gdoc", "stufe": "C", "skripttreue": 0.9}
         text = erkennung.mail_text(rep, {"episode_dir": "Schnitt/Folge 12"}, "https://example.org/x")
         self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität gut. Vollständig. "
                       "Passt zum Skript „Folge 12.gdoc“ und folgt ihm fast wörtlich.", text)
@@ -127,8 +128,18 @@ class QualityTest(unittest.TestCase):
 
     def test_noisy_and_reverberant(self):
         lv = [(i * 0.5, -30.0) for i in range(8)] + [(4 + i * 0.5, -38.0) for i in range(8)]
-        q = quality(lv, [{"start": 0, "end": 4, "text": "Hallo Welt"}], "stark verhallt")
-        self.assertEqual((q["note"], q["rauschabstand_db"]), (2, 8.0))
+        q = quality(lv, [{"start": 0, "end": 4, "text": "Hallo Welt"}], {"hall": "stark verhallt"})
+        self.assertEqual((q["note"], q["rauschabstand_db"], q["grundrauschen_dbfs"]), (1, 8.0, -38.0))
+        self.assertIn("Grundrauschen", " ".join(erkennung.tips({"qualitaet": q, "inhalt": "sprache"})))
+
+    def test_brouhaha_and_studio_limits(self):
+        lv = [(i * 0.5, -20.0) for i in range(8)] + [(4 + i * 0.5, -55.0) for i in range(8)]
+        seg = [{"start": 0, "end": 4, "text": "Hallo Welt"}]
+        ana = {"brouhaha": {"snr_db": 40.0, "c50_db": 30.0}, "dnsmos": {"ovr": 3.6}}
+        self.assertEqual(quality(lv, seg, room_hint([], 30.0), ana)["note"], 5)
+        q = quality(lv, seg, room_hint([], 30.0), ana, studio=True)  # -55 dBFS reicht im Studio nicht
+        self.assertEqual((q["note"], q["abzuege"]), (4, ["Grundrauschen -55.0 dBFS"]))
+        self.assertEqual(room_hint([], 5.0)["hall"], "stark verhallt")
 
     def test_cut_off(self):
         self.assertTrue(looks_cut_off([{"start": 50, "end": 59.5, "text": "und dann sind wir"}], 60.0))

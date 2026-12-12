@@ -47,4 +47,4 @@ The rules behind the matching: [architecture & roadmap](avmapper_architektur_roa
 
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest tests/test_erkennung.py`.
 
-Environment variables override `avmapper.local.json` (`AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG` and `AVMAPPER_TAGGER_PYTHON` set tool paths).
+Environment variables override `avmapper.local.json` (`AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG` and `AVMAPPER_ANALYSE_PYTHON` set tool paths).
