@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import detection  # noqa: E402
 from detection import (content_kind, describe, group_sessions, looks_cut_off, match_script,  # noqa: E402
                        quality, recorded_at, room_hint, source_type, speech_ratio, tips)
-from report_mail import mail_text  # noqa: E402
+from report_mail import mail_text, session_text  # noqa: E402
 
 SCRIPTS = [{"name": "Episode 12 Station.gdoc"}, {"name": "Episode 13 Airport.gdoc"}]
 
@@ -114,7 +114,26 @@ class MailTest(unittest.TestCase):
         rep = dict(self.REP, tips=[{"code": "reverb"}])
         text = mail_text(rep, {"episode_dir": "X"}, "", lang="de")
         self.assertIn("Vermutlich eine Studioaufnahme vom 03.11.2026. Qualität gut. Vollständig.", text)
-        self.assertIn("Tipp: Raum ist deutlich hörbar", text)
+        self.assertIn("Heads-up: Raum ist deutlich hörbar", text)
+
+    def test_interview_session_update(self):
+        g = {"kind": "multitrack_interview", "id": "s1"}
+        base = {"device": "ZOOM F6", "recorded_at": "2026-11-07T14:22:05", "duration_s": 600.0, "session": g,
+                "script": "Episode 12.gdoc", "stage": "C", "cut_off": False}
+        reps = [dict(base, file="ZOOM0001_Tr1.WAV", content="speech", quality={"score": 4, "deductions": []}),
+                dict(base, file="ZOOM0001_Tr2.WAV", content="speech", quality={"score": 5, "deductions": []},
+                     tips=[{"code": "level_spread"}]),
+                dict(base, file="ZOOM0001_TrLR.WAV", content="ambience", cut_off=None)]
+        text = session_text(reps, {"episode_dir": "X"}, ["", "", ""], lang="en")
+        self.assertIn("Update on the recording from Saturday, 2026-11-07: new files have landed.", text)
+        self.assertIn("The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), "
+                      "and the ambience runs alongside and is complete (TrLR).", text)
+        self.assertIn("Quality: Tr1 good, Tr2 very good. Complete.", text)
+        self.assertIn("Heads-up: Tr2: voice level varies a lot", text)
+        self.assertNotIn("script", text.lower())  # interviews need no script check
+        de = session_text([dict(reps[0], duration_s=600.0), reps[1], dict(reps[2], duration_s=300.0)], {}, [], lang="de")
+        self.assertIn("Update zur Aufnahme vom Samstag, 07.11.2026", de)
+        self.assertIn("aber die Atmo ist kürzer als das Interview (TrLR)", de)
 
     def test_script_fidelity(self):
         segs = [{"text": "Hallo und willkommen zur Folge"}]

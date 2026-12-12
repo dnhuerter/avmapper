@@ -20,34 +20,34 @@ From that it builds a production map, makes the archive searchable, notifies you
 
 ### A typical Monday
 
-You are responsible for the project and were not at the weekend recording. On Monday morning you get one short mail:
+You are responsible for the project and were not at the weekend recording. At 6 a.m. avmapper scans for new material, and when you start work there is one short update waiting. If nothing new arrived, there is no mail.
 
-> New recording “ZOOM0001_Tr1.WAV”
+> Update on the recording from Saturday, 2026-11-07: new files have landed.
 >
-> Probably a field recording (ZOOM F6) from 2026-11-03. Part of a multitrack interview, together with ZOOM0001_Tr2.WAV, ZOOM0001_TrLR.WAV; ambience track: ZOOM0001_TrLR.WAV. Quality good (noise floor -48.2 dBFS). Sounds like a small room or studio, fairly dry. Complete. Matches the script “Episode 12” and follows it almost word for word.
+> The ZOOM F6 files belong to an interview: 2 voice tracks are there (Tr1, Tr2), and the ambience runs alongside and is complete (TrLR). Quality: Tr1 good (noise floor -48.2 dBFS), Tr2 very good. Sounds like a small room or studio, fairly dry. Complete.
 >
-> Tip: noise floor -48.2 dBFS (target ≤ -50): check gain staging, denoise with DeepFilterNet if needed.
+> Heads-up: Tr1: noise floor -48.2 dBFS (target ≤ -50): check gain staging, denoise with DeepFilterNet if needed.
 >
 > I created the folder for you: …
 
-Later it will also say things like *"the interview was planned with two tracks, only one arrived"* or *"the ambience is shorter than the interview"*.
+With a production plan it will name the scheduled guests ("Guest A's and Guest B's tracks are there") and say things like *"the interview was planned with two tracks, only one arrived"*.
 
 ## What it does today
 
-- Watches a Google Drive recordings folder (every 5 minutes via launchd) and downloads new audio.
+- Scans your recordings source once a day at 06:00 local time (launchd, configurable) and only mails you when something new arrived. Today the source is a Google Drive folder; Dropbox, OneDrive and external drives are next.
 - **Transcribes every new recording first** (Whisper). Without a transcript, Brouhaha's voice activity detection stands in.
 - **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
 - **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
-- **Measures script fidelity**: how closely the transcript follows the script text.
+- **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
 - **Detects ambience and Foley** (no speech) and tags sounds with PANNs (AudioSet classes).
 - **Estimates room and reverb**: place from PANNs environment classes, reverb from Brouhaha's C50. A weighted hint, not a fact.
 - **Scores quality per track from 1 to 5** over speech passages only: Brouhaha SNR, noise floor measured in the pauses (ffmpeg), level spread, reverb, DNSMOS. Studio recordings get stricter limits (noise floor ≤ -60 dBFS, otherwise -50; C50 ≥ 15 dB). All limits are configurable.
 - **Flags takes that seem to end mid-sentence.**
-- **Gives concrete tips** when something stands out: noise floor, room, outside noise, level swings.
+- **Gives a concrete heads-up** when something stands out: noise floor, room, outside noise, level swings, cut-off takes, ambience shorter than the interview.
 - Creates the episode folder with a copy of the Logic template, the audio, the script and `avmapper_report.json` with everything it detected.
 - Places comments from the script Google Doc on the timeline via the transcript (`Feedback_Marker.txt`).
-- Sends one short, readable mail per recording, in English or German (`AVMAPPER_MAIL_LANG=en|de`).
+- Sends one short, personal update per session (not per file), in English or German (`AVMAPPER_MAIL_LANG=en|de`).
 
 ## Benchmarks
 
@@ -91,7 +91,7 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
    The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB) to `~/panns_data` and `~/.cache/avmapper`.
 4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
 5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs, editing folder, mail addresses, mail language). This file stays local.
-6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password), copy it to `~/Library/LaunchAgents/` and load it:
+6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password; it runs daily at 06:00, change `StartCalendarInterval` for another time), copy it to `~/Library/LaunchAgents/` and load it:
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
 
 Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest tests/test_detection.py`.

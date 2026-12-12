@@ -16,7 +16,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 from detection import describe, group_sessions, script_fidelity, tokenize_name
-from report_mail import mail_text, subject
+from report_mail import session_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -575,8 +575,13 @@ def send_email(subject: str, body: str) -> bool:
 
 
 def notify_new_recordings(processed: list[dict]) -> None:
-    parts = [mail_text(p.get("report") or {"file": p["file"].get("name")}, p.get("workspace") or {},
-                       p["file"].get("webViewLink", "")) for p in processed]
+    by_session: dict[str, list[dict]] = {}
+    for p in processed:
+        key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
+        by_session.setdefault(key, []).append(p)
+    parts = [session_text([p.get("report") or {"file": p["file"].get("name")} for p in group],
+                          group[0].get("workspace") or {}, [p["file"].get("webViewLink", "") for p in group])
+             for group in by_session.values()]
     send_email(subject([p["file"].get("name") for p in processed]), "\n\n――――――――――\n\n".join(parts) + "\n")
 
 
