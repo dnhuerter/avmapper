@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.avmapper.checkrecordings</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Library/Frameworks/Python.framework/Versions/3.11/bin/python3</string>
+        <string>/Users/dein-user/avmapper/check_new_recordings.py</string>
+    </array>
+
+    <!-- Ordner-IDs, Pfade und Adressen stehen in avmapper.local.json (siehe avmapper.config.example.json).
+         Hier nur das SMTP-App-Passwort, damit es nicht im Projektordner liegt. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>AVMAPPER_EMAIL_PASSWORD</key>
+        <string>HIER_APP_PASSWORT_EINTRAGEN</string>
+    </dict>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/dein-user/avmapper</string>
+
+    <key>StartInterval</key>
+    <integer>300</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/dein-user/avmapper/launchd.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/dein-user/avmapper/launchd.err.log</string>
+</dict>
+</plist>

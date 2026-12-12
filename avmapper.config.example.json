@@ -1,0 +1,11 @@
+{
+  "_hinweis": "Kopieren nach avmapper.local.json (wird von Git ignoriert) und Werte eintragen. Umgebungsvariablen haben Vorrang. Passwoerter besser nur in der launchd-Plist oder im Schluesselbund halten.",
+  "AVMAPPER_RECORDINGS_FOLDER_ID": "DRIVE_ORDNER_ID_AUFNAHMEN",
+  "AVMAPPER_SCRIPTS_FOLDER_ID": "DRIVE_ORDNER_ID_SKRIPTE",
+  "AVMAPPER_ALLOWED_UPLOADER": "",
+  "AVMAPPER_SCHNITT_DIR": "/Users/dein-user/Projekte/Schnitt",
+  "AVMAPPER_LOGIC_TEMPLATE": "",
+  "AVMAPPER_EMAIL_SENDER": "absender@example.com",
+  "AVMAPPER_EMAIL_RECEIVER": "empfaenger@example.com",
+  "AVMAPPER_KEY_FILE": ""
+}
