@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import detection as e  # noqa: E402
+import project_docs as pd  # noqa: E402
 
 TEXTS = [
     "Hallo und herzlich willkommen zu einer neuen Folge. Heute geht es um Aufnahmen im Studio und unterwegs.",
@@ -105,6 +106,21 @@ def main() -> None:
     for name, kind, when in META_CASES:
         got = (e.source_type(name, {})[0], e.recorded_at(name, {})[0])
         rows.append(("Source type and date", f"{name} → {kind}, {when or '-'}", got == (kind, when)))
+    # Project documents: made-up plan, script and outline in benchmarks/fixtures
+    fix = Path(__file__).parent / "fixtures"
+    idx = pd.build_index([(p.name, pd.read_text(p)) for p in sorted(fix.iterdir())])
+    want = {"Produktionsplan.csv": "plan", "notes_week2.md": "plan", "Folge_12.txt": "script", "ideas.md": "outline"}
+    for d in idx["documents"]:
+        rows.append(("Project documents", f"{d['name']} → {want.get(d['name'])}", d["kind"] == want.get(d["name"])))
+    rows.append(("Project documents", "plan parsed → 4 entries, interview with 2 people and 2 tracks",
+                 len(idx["plan"]) == 4 and len(idx["plan"][0]["people"]) == 2 and idx["plan"][0]["planned_tracks"] == 2))
+    one = {"file": "ZOOM0003_Tr1.WAV", "device": "ZOOM F6", "recorded_at": "2026-11-07T14:05:00", "content": "speech"}
+    check = pd.plan_check([one], pd.match_plan([one], idx["plan"]))
+    rows.append(("Plan check", "1 of 2 planned interview tracks → heads-up 'missing tracks'",
+                 check.get("missing") == [{"code": "missing_tracks", "planned": 2, "found": 1}]))
+    rows.append(("Plan check", "recording on an unplanned day → no plan match",
+                 pd.match_plan([dict(one, recorded_at="2026-12-01")], idx["plan"]) is None))
+
     can_audio = shutil.which("ffmpeg") and (shutil.which("say") or shutil.which("espeak-ng")) and e.ANALYSIS_PYTHON.exists()
     if can_audio:
         with tempfile.TemporaryDirectory() as d:

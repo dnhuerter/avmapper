@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 from detection import describe, group_sessions, script_fidelity, tokenize_name
+from project_docs import build_index, match_plan, plan_check, read_text
 from report_mail import session_text, subject
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -60,6 +61,9 @@ def _default_key_file() -> str:
 KEY_FILE = Path(_env_first("AVMAPPER_KEY_FILE", "PODCAST_HELPER_KEY_FILE", default=_default_key_file()))
 SCRIPTS_FOLDER_ID = _env_first("AVMAPPER_SCRIPTS_FOLDER_ID", "PODCAST_HELPER_SCRIPTS_FOLDER_ID")
 RECORDINGS_FOLDER_ID = _env_first("AVMAPPER_RECORDINGS_FOLDER_ID", "PODCAST_HELPER_RECORDINGS_FOLDER_ID")
+# Project folder with plans, scripts and outlines: a Drive folder ID and/or a local folder
+PROJECT_FOLDER_ID = _env_first("AVMAPPER_PROJECT_FOLDER_ID")
+PROJECT_DIR = _env_first("AVMAPPER_PROJECT_DIR")
 ALLOWED_UPLOADER_EMAIL = _env_first("AVMAPPER_ALLOWED_UPLOADER", "PODCAST_HELPER_ALLOWED_UPLOADER")
 STATE_FILE = Path(
     _env_first("AVMAPPER_STATE_FILE", "PODCAST_HELPER_STATE_FILE", default=str(BASE_DIR / "seen_recordings.json"))
@@ -574,13 +578,40 @@ def send_email(subject: str, body: str) -> bool:
         return False
 
 
+def load_project_index(service) -> dict:
+    """Read the project folder (Drive and/or local), classify the documents, parse the plan.
+    The result holds private project data and is cached only locally in .cache/ (gitignored)."""
+    docs: list[tuple[str, str]] = []
+    exports = {"application/vnd.google-apps.document": "text/plain", "application/vnd.google-apps.spreadsheet": "text/csv"}
+    for f in list_files(service, PROJECT_FOLDER_ID):
+        name, mime = f.get("name", ""), f.get("mimeType") or ""
+        try:
+            if mime in exports:
+                data = service.files().export(fileId=f["id"], mimeType=exports[mime]).execute()
+                text = data.decode("utf-8", errors="ignore") if isinstance(data, bytes) else str(data)
+                docs.append((name + (".csv" if mime.endswith("spreadsheet") else ".txt"), text))
+            elif Path(name).suffix.lower() in {".txt", ".md", ".csv", ".tsv", ".docx", ".pdf"}:
+                local = download_file(service, f["id"], DOWNLOAD_DIR / "project" / name)
+                docs.append((name, read_text(local)))
+        except Exception as exc:
+            print(f"Project document skipped ({name}): {exc!r}")
+    if PROJECT_DIR and Path(PROJECT_DIR).is_dir():
+        docs += [(p.name, read_text(p)) for p in sorted(Path(PROJECT_DIR).rglob("*")) if p.is_file()]
+    index = build_index([d for d in docs if d[1].strip()])
+    cache = BASE_DIR / ".cache" / "project_index.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+    return index
+
+
 def notify_new_recordings(processed: list[dict]) -> None:
     by_session: dict[str, list[dict]] = {}
     for p in processed:
         key = ((p.get("report") or {}).get("session") or {}).get("id") or p["file"].get("id") or p["file"].get("name")
         by_session.setdefault(key, []).append(p)
     parts = [session_text([p.get("report") or {"file": p["file"].get("name")} for p in group],
-                          group[0].get("workspace") or {}, [p["file"].get("webViewLink", "") for p in group])
+                          group[0].get("workspace") or {}, [p["file"].get("webViewLink", "") for p in group],
+                          plan=group[0].get("plan"))
              for group in by_session.values()]
     send_email(subject([p["file"].get("name") for p in processed]), "\n\n――――――――――\n\n".join(parts) + "\n")
 
@@ -782,9 +813,15 @@ def main() -> None:
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
 
+    project = load_project_index(service) if (PROJECT_FOLDER_ID or PROJECT_DIR) else {}
     sessions = group_sessions([p["report"] for p in processed])
-    for p in processed:
-        p["report"]["session"] = next((g for g in sessions if p["report"]["file"] in g["files"]), None)
+    plan = project.get("plan") or []
+    for g in sessions:
+        members = [p for p in processed if p["report"]["file"] in g["files"]]
+        check = plan_check([p["report"] for p in members], match_plan([p["report"] for p in members], plan))
+        for p in members:
+            p["report"]["session"], p["plan"] = g, check
+            p["report"]["plan_match"] = {"kind": check.get("kind"), "missing": check.get("missing")} if check else None
 
     if processed:
         names = ", ".join(p["file"].get("name", "") for p in processed)

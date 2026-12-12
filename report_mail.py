@@ -32,6 +32,8 @@ TEXT = {
         "update": "Update on the recording from {day}: new files have landed.",
         "update_nodate": "New files have landed.",
         "interview_files": "The {device} files belong to an interview: {n} voice tracks are there ({tracks})",
+        "planned_interview": "The {device} files belong to the planned interview{place}: {tracks} {are} there",
+        "track_of": "{name}'s track ({track})", "are": ["is", "are"], "at": " at {place}",
         "ambience_ok": ", and the ambience runs alongside and is complete ({file}).",
         "ambience_short": ", but the ambience is shorter than the interview ({file}).",
         "no_ambience": ", no ambience track.",
@@ -45,6 +47,7 @@ TEXT = {
             "reverb": "the room is clearly audible: get closer to the mic or treat the room, de-reverb in the edit if needed",
             "disturbance": "outside noise ({sounds}): listen to that passage before editing",
             "level_spread": "voice level varies a lot: keep a constant distance to the mic, clip gain or leveler in the edit",
+            "missing_tracks": "the interview was planned with {planned} tracks, only {found} arrived",
         },
     },
     "de": {
@@ -70,6 +73,8 @@ TEXT = {
         "update": "Update zur Aufnahme vom {day}: Neue Files sind gelandet.",
         "update_nodate": "Neue Files sind gelandet.",
         "interview_files": "Die {device}-Dateien gehören zu einem Interview: {n} Sprecherspuren sind da ({tracks})",
+        "planned_interview": "Die {device}-Dateien gehören zum geplanten Interview{place}: {tracks} {are} da",
+        "track_of": "die Spur von {name} ({track})", "are": ["ist", "sind"], "at": " in {place}",
         "ambience_ok": ", die Atmo läuft mit und ist komplett ({file}).",
         "ambience_short": ", aber die Atmo ist kürzer als das Interview ({file}).",
         "no_ambience": ", keine Atmo-Spur.",
@@ -84,6 +89,7 @@ TEXT = {
             "reverb": "Raum ist deutlich hörbar: näher ans Mikro oder Raum dämpfen, im Schnitt ggf. De-Reverb",
             "disturbance": "Störgeräusch von außen ({sounds}): Stelle vor dem Schnitt anhören",
             "level_spread": "Stimme schwankt stark im Pegel: Abstand zum Mikro konstant halten, im Schnitt Clip-Gain/Leveler",
+            "missing_tracks": "Interview war mit {planned} Spuren geplant, nur {found} ist da",
         },
     },
 }
@@ -163,18 +169,27 @@ def _track(name: str) -> str:
     return stem[len(_track_base(name)):].lstrip("_- ") or name
 
 
-def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG) -> str:
-    """One update per session. Interviews get no script check: scripts only matter for host/narration takes."""
-    t = TEXT[lang]
+def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG, plan: dict | None = None) -> str:
+    """One update per session. Interviews get no script check: scripts only matter for host/narration takes.
+    plan = project_docs.plan_check() result: names per track and what is missing."""
+    t, plan = TEXT[lang], plan or {}
     g = reps[0].get("session") or {}
-    if g.get("kind") != "multitrack_interview":
+    if g.get("kind") != "multitrack_interview" and plan.get("kind") != "interview":
         return "\n\n".join(mail_text(r, ws, link, lang) for r, link in zip(reps, links))
     when = next((r["recorded_at"] for r in reps if r.get("recorded_at")), None)
     voices = [r for r in reps if r.get("content") == "speech"]
     amb = [r for r in reps if r.get("content") == "ambience"]
     dev = next((r["device"] for r in reps if r.get("device")), "") or ""
     out = [t["update"].format(day=_day(when, t, lang)) if when else t["update_nodate"]]
-    line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(_track(r["file"]) for r in voices))
+    names = plan.get("names") or {}
+    if names:
+        place = (plan.get("entry") or {}).get("location")
+        tracks = [t["track_of"].format(name=names[r["file"]]["name"], track=_track(r["file"])) if r["file"] in names
+                  else _track(r["file"]) for r in voices]
+        line = t["planned_interview"].format(device=dev or "Zoom", place=t["at"].format(place=place) if place else "",
+                                             tracks=" & ".join(tracks), are=t["are"][len(voices) > 1])
+    else:
+        line = t["interview_files"].format(device=dev or "Zoom", n=len(voices), tracks=", ".join(_track(r["file"]) for r in voices))
     if amb:
         longest = max(r.get("duration_s") or 0 for r in voices) if voices else 0
         short = (amb[0].get("duration_s") or 0) < longest - 1
@@ -200,7 +215,8 @@ def session_text(reps: list[dict], ws: dict, links: list[str], lang: str = LANG)
     if voices and all(r.get("cut_off") is False for r in voices):
         out.append(t["complete"])
     lines = [" ".join(out[:1]), "", " ".join(out[1:]), ""]
-    heads = [f"{_track(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
+    heads = [_fmt(t["tips"][x["code"]], x) for x in plan.get("missing") or []]
+    heads += [f"{_track(r['file'])}: " + _fmt(t["tips"][x["code"]], x) for r in reps for x in r.get("tips") or []]
     if cut:
         heads.insert(0, f"{', '.join(cut)}: " + t["cut_off"].rstrip(".").lower())
     if heads:

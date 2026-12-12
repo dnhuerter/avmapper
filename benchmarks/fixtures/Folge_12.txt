@@ -1,0 +1,5 @@
+HOST: Welcome to a new episode.
+HOST: Today we talk about recordings outside the studio.
+GUEST: Thanks for having me.
+HOST: Let us start with the first question.
+GUEST: Sure, it all began in the park.

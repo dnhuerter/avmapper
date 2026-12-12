@@ -1,0 +1,4 @@
+- Opening in the park
+- Interview with the first guest
+- Walk to the harbour
+- Closing thoughts

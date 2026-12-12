@@ -30,13 +30,15 @@ You are responsible for the project and were not at the weekend recording. At 6 
 >
 > I created the folder for you: …
 
-With a production plan it will name the scheduled guests ("Guest A's and Guest B's tracks are there") and say things like *"the interview was planned with two tracks, only one arrived"*.
+With a production plan in the project folder it names the scheduled people ("Host A's track (Tr1) & Guest B's track (Tr2) are there") and says things like *"the interview was planned with 2 tracks, only 1 arrived"*.
 
 ## What it does today
 
 - Scans your recordings source once a day at 06:00 local time (launchd, configurable) and only mails you when something new arrived. Today the source is a Google Drive folder; Dropbox, OneDrive and external drives are next.
 - **Transcribes every new recording first** (Whisper). Without a transcript, Brouhaha's voice activity detection stands in.
 - **Reads metadata** with ffprobe: source type, device (e.g. a Zoom recorder from BWF `bext`), duration, codec, channels, recording time (BWF, MP4 `creation_time` or the file name, never the file system date).
+- **Reads your project folder** (a Drive folder and/or a local folder): Google Docs, Sheets, PDFs, Word, text and Markdown files. It decides on its own what is a production plan, a script or an outline, and pulls dates, places, hosts and guests, planned tracks and devices out of the plan. Nothing extracted leaves your machine; the index is cached locally in `.cache/`.
+- **Checks every session against the plan**: names the tracks after the scheduled people ("Guest B's track") and gives a heads-up when something is missing ("the interview was planned with 2 tracks, only 1 arrived").
 - **Matches a script** by file name, ignoring device words, counters and voice memo default names. Every match carries a confidence stage and a reason. A name-only match (stage C) still creates the episode folder; a tie between scripts becomes stage D and gets no script.
 - **Measures script fidelity** for host and narration takes: how closely the transcript follows the script. Interviews get no script check, because they are not read from a script.
 - **Groups sessions and multitracks**: same device, same day, same length and same start time or file name stem. Two mono speech tracks become a multitrack interview; a parallel stereo track without speech is flagged as ambience.
@@ -51,7 +53,7 @@ With a production plan it will name the scheduled guests ("Guest A's and Guest B
 
 ## Benchmarks
 
-Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session), runs avmapper on it and checks the results. It writes [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+Claims need proof. `benchmarks/run.py` generates labeled test audio with no real content (synthetic speech, noise, reverb, a multitrack session) and uses made-up project documents in `benchmarks/fixtures`, runs avmapper on them and checks the results. It writes [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 | Area | Cases | Result (2026-12-12) |
 |---|---|---|
@@ -61,7 +63,9 @@ Claims need proof. `benchmarks/run.py` generates labeled test audio with no real
 | Quality score, clean vs. noisy | 2 | 2 pass |
 | Reverb, church-like vs. dry | 2 | 2 pass |
 | Multitrack interview grouping | 1 | 1 pass |
-| **Total** | **18** | **18 pass** |
+| Project documents: plan, script, outline detection and plan parsing | 5 | 5 pass |
+| Plan check: missing tracks, unplanned day | 2 | 2 pass |
+| **Total** | **25** | **25 pass** |
 
 The first run found two real bugs (voice memo counters matched episode numbers, and a synthetic echo was not flagged as reverb), which are fixed. PANNs sound tags are not covered yet because the model download was blocked in the test environment. Synthetic audio is a start; the next step is a small labeled set of real recordings, kept outside the repo.
 
@@ -71,7 +75,8 @@ Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as 
 
 Audio first. Video comes later.
 
-- **Production plans:** match recordings against the plan (date, location, device, people) to assign speaker roles (host, interviewer, guest) more reliably and to flag what is missing: a planned two-track interview with only one track, ambience shorter than the interview, a scheduled recording that never arrived.
+- **Production plans, next steps:** plans written as free text (not only tables), several sessions on one day told apart by time, voice matching instead of track order for speaker names, and a heads-up when a scheduled recording never arrived.
+- **Project communication (stage 2):** read-only access to mail, Slack and tools like Linear, limited to the project channels or labels you allow, to pick up changes to the plan. Everything stays local and never lands in the repo.
 - **Index, not copies:** originals are never renamed, moved or copied; 90+ hours of audio (let alone video) are too big for that. Instead the index gives every track a readable display name such as "Speaker A, voice track, studio, mic 1" that links to the original file and where it lives. Timeline, mail and search only show these names; one click opens the original. (Today the episode folder still gets a copy of the audio; that will be replaced by links.)
 - **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
@@ -90,10 +95,10 @@ The principles behind the matching: [architecture & roadmap](architecture_roadma
    `pip install "torch<2.6" "torchaudio<2.6" "numpy<2" panns_inference onnxruntime soundfile librosa git+https://github.com/marianne-m/brouhaha-vad.git`.
    The first run downloads the models (PANNs about 330 MB, Brouhaha 47 MB, DNSMOS 1 MB) to `~/panns_data` and `~/.cache/avmapper`.
 4. Put the service account key (JSON) in `Credentials/` and share the Drive folders with the service account.
-5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs, editing folder, mail addresses, mail language). This file stays local.
+5. Copy `avmapper.config.example.json` to `avmapper.local.json` and fill it in (Drive folder IDs for recordings, scripts and the project folder, or a local project folder, editing folder, mail addresses, mail language). This file stays local.
 6. Adjust `com.avmapper.checkrecordings.plist.example` (paths, SMTP app password; it runs daily at 06:00, change `StartCalendarInterval` for another time), copy it to `~/Library/LaunchAgents/` and load it:
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.avmapper.checkrecordings.plist`
 
-Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest tests/test_detection.py`.
+Run once by hand: `python3 check_new_recordings.py`. Tests: `python3 -m unittest discover tests`.
 
 Environment variables override `avmapper.local.json`. Tool paths: `AVMAPPER_FFPROBE`, `AVMAPPER_FFMPEG`, `AVMAPPER_ANALYSIS_PYTHON`. Limits: `AVMAPPER_NOISE_FLOOR_STUDIO`, `AVMAPPER_NOISE_FLOOR`, `AVMAPPER_C50_MIN`.
