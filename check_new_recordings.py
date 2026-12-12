@@ -15,6 +15,8 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+from erkennung import describe, tokenize_name
+
 BASE_DIR = Path(__file__).resolve().parent
 
 # Lokale Konfiguration (per .gitignore ausgeschlossen). Vorlage: avmapper.config.example.json
@@ -152,11 +154,6 @@ def download_file(service, file_id: str, dest_path: Path) -> Path:
         _, done = downloader.next_chunk()
     dest_path.write_bytes(fh.getvalue())
     return dest_path
-
-
-def tokenize_name(text: str) -> set[str]:
-    cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", (text or "").lower())
-    return {tok for tok in cleaned.split() if len(tok) >= 2}
 
 
 def format_mm_ss(seconds: float) -> str:
@@ -585,6 +582,10 @@ def notify_new_recordings(processed: list[dict]) -> None:
         lines.append(f"- Audio: {f.get('name')}")
         lines.append(f"  Drive-Link: {f.get('webViewLink', '')}")
         lines.append(f"  Skript: {script.get('name') if script else 'kein passendes Skript gefunden'}")
+        rep = item.get("report") or {}
+        lines.append(f"  Erkannt: {rep.get('quelltyp')}, {rep.get('geraet') or 'Gerät unbekannt'}, "
+                     f"Aufnahme {rep.get('aufnahmezeit') or '?'} ({rep.get('zeitquelle')}), {rep.get('dauer_s') or '?'} s")
+        lines.append(f"  Stufe {rep.get('stufe')}: {'; '.join(rep.get('begruendung') or [])}")
         if ws.get("error"):
             lines.append(f"  Logic-Setup FEHLER: {ws['error']}")
         else:
@@ -712,26 +713,6 @@ def save_seen_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def find_matching_script(audio_name: str, scripts: list[dict]) -> dict | None:
-    audio_tokens = tokenize_name(Path(audio_name).stem)
-    if not audio_tokens:
-        return None
-    best_script = None
-    best_score = 0.0
-    for s in scripts:
-        s_tokens = tokenize_name(Path(s.get("name", "")).stem)
-        if not s_tokens:
-            continue
-        overlap = len(audio_tokens & s_tokens)
-        if overlap == 0:
-            continue
-        score = overlap / max(len(audio_tokens), 1)
-        if score > best_score:
-            best_score = score
-            best_script = s
-    return best_script if best_score >= 0.4 else None
-
-
 def main() -> None:
     service = get_drive_service()
     recordings = list_files(service, RECORDINGS_FOLDER_ID)
@@ -765,7 +746,8 @@ def main() -> None:
         file_id = item["id"]
         name = item["name"]
         local_audio = download_file(service, file_id, DOWNLOAD_DIR / name)
-        matched_script = find_matching_script(name, scripts)
+        report = describe(local_audio, scripts)
+        matched_script = report.pop("_script")
         local_script: Path | None = None
         script_text: str | None = None
 
@@ -791,6 +773,8 @@ def main() -> None:
         workspace = create_episode_logic_workspace(episode_dir, local_audio, local_script)
         if workspace.get("error"):
             print(f"Logic-Setup Fehler für {name}: {workspace['error']}")
+        if episode_dir.exists():
+            (episode_dir / "Zuordnung.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_episode_feedback(
             service,
             matched_script,
@@ -801,7 +785,7 @@ def main() -> None:
         )
 
         seen_ids.add(file_id)
-        processed.append({"file": item, "script": matched_script, "workspace": workspace})
+        processed.append({"file": item, "script": matched_script, "workspace": workspace, "report": report})
 
     state["seen_ids"] = sorted(seen_ids)
     save_seen_state(state)
