@@ -76,7 +76,10 @@ Run it: `python3 benchmarks/run.py` (needs ffmpeg, a speech synthesizer such as 
 Audio first. Video comes later.
 
 - **Production plans, next steps:** plans written as free text (not only tables), several sessions on one day told apart by time, voice matching instead of track order for speaker names, and a heads-up when a scheduled recording never arrived.
-- **Project communication (stage 2):** read-only access to mail, Slack and tools like Linear, limited to the project channels or labels you allow, to pick up changes to the plan. Everything stays local and never lands in the repo.
+- **Project communication (stage 2):** pick up changes to the plan from the conversations around it, read-only and only from the labels, channels or projects you allow. Everything stays local and never lands in the repo.
+  1. Gmail first: Google is already connected, so it only needs read access filtered by label or sender.
+  2. Slack and Linear next: each needs its own app with a token, set up once.
+  3. Extract agreements such as "interview moved to Tuesday" with a language model, with a benchmark for the error rate.
 - **Index, not copies:** originals are never renamed, moved or copied; 90+ hours of audio (let alone video) are too big for that. Instead the index gives every track a readable display name such as "Speaker A, voice track, studio, mic 1" that links to the original file and where it lives. Timeline, mail and search only show these names; one click opens the original. (Today the episode folder still gets a copy of the audio; that will be replaced by links.)
 - **Every source, one memory:** Google Drive, Dropbox, OneDrive and external hard drives. avmapper remembers where each file lives ("this take is on drive B2"), even when that drive is not connected, so nobody has to search through drives.
 - **Archive timeline:** a family-tree style timeline of all recording and archive material, with strands for sessions and fibers for tracks. New material appears as a highlighted fiber, also as a small image in the update mail.
