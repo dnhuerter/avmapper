@@ -176,6 +176,63 @@ ROOM_LABELS = {
 }
 
 
+FFMPEG = os.environ.get("AVMAPPER_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+
+
+def levels(path: Path) -> list[tuple[float, float]]:
+    """(Zeit, RMS in dB) je halbe Sekunde per ffmpeg astats. Leer, wenn ffmpeg fehlt."""
+    try:
+        out = subprocess.run(
+            [FFMPEG, "-v", "error", "-i", str(path), "-af",
+             "aresample=16000,asetnsamples=8000,astats=metadata=1:reset=1,"
+             "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-", "-f", "null", "-"],
+            capture_output=True, text=True, check=True, timeout=1800,
+        ).stdout
+    except Exception:
+        return []
+    times = [float(m) for m in re.findall(r"pts_time:([\d.]+)", out)]
+    dbs = [float(m) if m not in ("-inf", "inf", "nan") else -120.0 for m in re.findall(r"RMS_level=(\S+)", out)]
+    return list(zip(times, dbs))
+
+
+def quality(lv: list[tuple[float, float]], segments: list[dict], hall: str | None) -> dict | None:
+    """Einfache Note 1-5 nur über Sprachstellen: Rauschabstand, Pegelschwankung, Hall."""
+    speech_spans = [(float(s["start"]), float(s["end"])) for s in segments or []
+                    if float(s.get("no_speech_prob", 0) or 0) < 0.6 and len((s.get("text") or "").strip()) >= 3]
+    in_speech = [any(a <= t < b for a, b in speech_spans) for t, _ in lv]
+    speech = sorted(db for (t, db), sp in zip(lv, in_speech) if sp)
+    if len(speech) < 4:
+        return None
+    median = speech[len(speech) // 2]
+    voiced = [db for db in speech if db > median - 20]  # Sprechpausen innerhalb der Segmente raus
+    gaps = sorted(db for (t, db), sp in zip(lv, in_speech) if not sp) or sorted(db for _, db in lv)
+    noise = gaps[len(gaps) // 10]
+    snr = round(median - noise, 1)
+    mean = sum(voiced) / len(voiced)
+    spread = round((sum((x - mean) ** 2 for x in voiced) / len(voiced)) ** 0.5, 1)
+    note, why = 5, []
+    if snr < 20:
+        note -= 1 if snr >= 10 else 2
+        why.append(f"Rauschabstand {snr} dB")
+    if spread > 6:
+        note -= 1
+        why.append(f"Pegelschwankung {spread} dB")
+    if hall == "stark verhallt":
+        note -= 1
+        why.append("stark verhallt")
+    return {"note": max(1, note), "rauschabstand_db": snr, "pegelschwankung_db": spread, "abzuege": why}
+
+
+def looks_cut_off(segments: list[dict], duration_s: float | None) -> bool:
+    """Endet die Datei mitten im Satz? Letztes Sprachsegment reicht bis ans Ende und hat kein Satzende.
+    shortcut: nur Satzzeichen aus Whisper, kein echtes Sprachverständnis; später per LLM prüfen."""
+    spoken = [s for s in segments or [] if len((s.get("text") or "").strip()) >= 3]
+    if not spoken or not duration_s:
+        return False
+    last = spoken[-1]
+    return float(last.get("end", 0)) >= duration_s - 1.5 and not re.search(r"[.!?…\"»“]$", last["text"].strip())
+
+
 def room_hint(tags: list[tuple[str, float]]) -> dict | None:
     """Raumschätzung aus PANNs-Scores. Nur ein Hinweis für die Bewertung, keine Tatsache."""
     t = dict(tags)
@@ -231,6 +288,7 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
     info = probe(audio_path)
     ratio = speech_ratio(segments or [], info.get("duration_s"))
     tags = tag_sounds(audio_path)
+    room = room_hint(tags)
     kind, device = source_type(audio_path.name, info)
     when, when_src = recorded_at(audio_path.name, info)
     match = match_script(audio_path.name, scripts)
@@ -247,7 +305,9 @@ def describe(audio_path: Path, scripts: list[dict], segments: list[dict] | None 
         "sprachanteil": ratio,
         "inhalt": content_kind(ratio, tags),
         "geraeusche": [f"{lb} {sc:.2f}" for lb, sc in tags if sc >= 0.1 and lb not in ROOM_LABELS][:5],
-        "raum_hinweis": room_hint(tags),
+        "raum_hinweis": room,
+        "qualitaet": quality(levels(audio_path), segments or [], (room or {}).get("hall")),
+        "abgebrochen": looks_cut_off(segments or [], info.get("duration_s")),
         "skript": (match["script"] or {}).get("name"),
         "stufe": match["stage"],
         "score": match["score"],

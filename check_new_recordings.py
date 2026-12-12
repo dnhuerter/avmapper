@@ -590,6 +590,11 @@ def notify_new_recordings(processed: list[dict]) -> None:
         if rep.get("raum_hinweis"):
             r = rep["raum_hinweis"]
             lines.append(f"  Raum (Schätzung): {r['raum']}, {r['hall']}")
+        if rep.get("qualitaet"):
+            q = rep["qualitaet"]
+            lines.append(f"  Qualität {q['note']}/5{': ' + ', '.join(q['abzuege']) if q['abzuege'] else ''}")
+        if rep.get("abgebrochen"):
+            lines.append("  Achtung: endet möglicherweise mitten im Satz")
         if rep.get("session"):
             g = rep["session"]
             lines.append(f"  Session {g['id']}: {g['art']}, {len(g['dateien'])} Datei(en): {', '.join(g['dateien'])}")

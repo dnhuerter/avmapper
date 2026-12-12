@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import erkennung  # noqa: E402
 from erkennung import (content_kind, describe, group_sessions, match_script, recorded_at,  # noqa: E402
-                       room_hint, source_type, speech_ratio)
+                       looks_cut_off, quality, room_hint, source_type, speech_ratio)
 
 SCRIPTS = [{"name": "Folge 12 Bahnhof.gdoc"}, {"name": "Folge 13 Flughafen.gdoc"}]
 
@@ -95,6 +95,30 @@ class ContentTest(unittest.TestCase):
                 self.assertEqual(erkennung.tag_sounds(Path("x.wav"))[0], ("Waves, surf", 0.6))
             finally:
                 erkennung.TAGGER_PYTHON = old
+
+
+class QualityTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg fehlt")
+    def test_clean_speech_scores_high(self):
+        with tempfile.TemporaryDirectory() as d:
+            wav = Path(d) / "q.wav"
+            # 4 s lauter Ton als "Sprache", danach 4 s leises Rauschen
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=4",
+                            "-f", "lavfi", "-i", "anoisesrc=d=4:a=0.001", "-filter_complex",
+                            "[0][1]concat=n=2:v=0:a=1", str(wav)], check=True)
+            q = quality(erkennung.levels(wav), [{"start": 0, "end": 4, "text": "Hallo Welt"}], None)
+        self.assertEqual(q["note"], 5)
+        self.assertGreater(q["rauschabstand_db"], 30)
+
+    def test_noisy_and_reverberant(self):
+        lv = [(i * 0.5, -30.0) for i in range(8)] + [(4 + i * 0.5, -38.0) for i in range(8)]
+        q = quality(lv, [{"start": 0, "end": 4, "text": "Hallo Welt"}], "stark verhallt")
+        self.assertEqual((q["note"], q["rauschabstand_db"]), (2, 8.0))
+
+    def test_cut_off(self):
+        self.assertTrue(looks_cut_off([{"start": 50, "end": 59.5, "text": "und dann sind wir"}], 60.0))
+        self.assertFalse(looks_cut_off([{"start": 50, "end": 59.5, "text": "Das war es."}], 60.0))
+        self.assertFalse(looks_cut_off([{"start": 40, "end": 45, "text": "und dann sind wir"}], 60.0))
 
 
 if __name__ == "__main__":
